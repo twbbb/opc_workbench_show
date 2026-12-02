@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>公共服务 common_server</title>
+<style>
+  :root{
+    --bg:#f7f6f2; --card:#fff; --ink:#1f2328; --muted:#6b7280; --line:#e5e2da;
+    --dev:#2f6fde; --dev-soft:#e8f0fd;
+    --ops:#0f9d78; --ops-soft:#e3f5ef;
+    --write:#d9822b; --write-soft:#fbefe1;
+    --kb:#7a5af5; --kb-soft:#efeafe;
+    --bad:#d64545; --bad-soft:#fbe9e9;
+    --todo:#9ca3af;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#14161a; --card:#1d2026; --ink:#e6e6e6; --muted:#9aa1ab; --line:#2d3139;
+      --dev-soft:#1c2a44; --ops-soft:#16302a; --write-soft:#352717; --kb-soft:#272040; --bad-soft:#3a1d1d; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  main{max-width:1080px;margin:0 auto;padding:28px 20px 80px}
+  .topnav{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;margin-bottom:22px}
+  .topnav a{color:var(--muted);text-decoration:none;padding:2px 10px;border-radius:99px;border:1px solid var(--line)}
+  .topnav a.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+  .topnav a.back{border:0;padding-left:0;color:var(--dev)}
+  h1{font-size:30px;margin:0 0 8px;letter-spacing:.5px}
+  h2{font-size:21px;margin:48px 0 6px;display:flex;align-items:center;gap:10px}
+  h2 .no{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--ink);color:var(--bg);font-size:15px}
+  h3{font-size:16px;margin:24px 0 10px}
+  p.lead{color:var(--muted);margin:0 0 14px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--line);padding:1px 5px;border-radius:4px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+  @media (max-width:820px){ .g2,.g3,.g4{grid-template-columns:1fr} h1{font-size:25px} }
+  .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;font-weight:600}
+  .t-ok{background:var(--ops-soft);color:var(--ops)} .t-bad{background:var(--bad-soft);color:var(--bad)}
+  .t-dev{background:var(--dev-soft);color:var(--dev)} .t-w{background:var(--write-soft);color:var(--write)} .t-no{background:var(--line);color:var(--muted)}
+  .muted{color:var(--muted)} .note{font-size:13px;color:var(--muted);margin-top:8px}
+  .node{border-radius:12px;padding:9px 14px;text-align:center;font-weight:600;border:1.5px solid var(--c,var(--line));background:var(--s,var(--card))}
+  .node small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+  /* horizontal chain */
+  .chain{display:flex;align-items:stretch;gap:0;flex-wrap:nowrap;overflow-x:auto;padding:4px 0}
+  .chain>.node{flex:1;min-width:120px;display:flex;flex-direction:column;justify-content:center}
+  .chain>.arr{flex:0 0 auto;align-self:center;padding:0 6px;color:var(--muted);font-size:12px;text-align:center;line-height:1.2}
+  .chain>.arr::after{content:"→";display:block;font-size:20px;color:var(--muted)}
+  @media (max-width:820px){ .chain{flex-direction:column} .chain>.arr::after{content:"↓"} .chain>.node{min-width:0} }
+  /* numbered steps */
+  .steps{counter-reset:s;list-style:none;padding:0;margin:0}
+  .steps>li{counter-increment:s;position:relative;padding:10px 0 10px 42px;border-bottom:1px dashed var(--line)}
+  .steps>li:last-child{border:0}
+  .steps>li::before{content:counter(s);position:absolute;left:0;top:11px;width:28px;height:28px;border-radius:50%;
+    background:var(--c,var(--dev));color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
+  .steps .out{display:inline-block;margin-left:6px}
+  /* zones (network) */
+  .zone{border:2px dashed var(--c,var(--line));border-radius:16px;padding:14px;position:relative;background:color-mix(in srgb,var(--c,transparent) 4%,transparent)}
+  .zone>.zl{position:absolute;top:-11px;left:14px;background:var(--bg);padding:0 8px;font-size:12px;font-weight:700;color:var(--c,var(--muted))}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500}
+  details{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-top:10px}
+  details>summary{cursor:pointer;padding:10px 16px;font-weight:600;list-style:none}
+  details>summary::before{content:"▸ ";color:var(--muted)}
+  details[open]>summary::before{content:"▾ "}
+  details>div{padding:0 16px 14px}
+  a{color:var(--dev)}
+  pre.txt{margin:0;font:13px/1.6 ui-monospace,Menlo,monospace;white-space:pre;overflow:auto}
+  .foot{margin-top:56px;padding-top:16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+<nav class="topnav"><a class="back" href="超级个体工作台总纲.html">← 返回总纲</a><a href="运维台介绍.html">运维台</a><a href="公共服务.html" class=on>公共服务</a><a href="环境.html">环境</a></nav>
+
+<h1>公共服务 common_server</h1>
+<p class="lead">所有小程序和网站共用的后台底座：认出用户是谁、找到对应产品的后台、把请求转过去。<b>每个产品只写自己的业务后台，「你是谁」和公网入口由它统一承担。</b>代码在 <code>02_project/common_server</code>。</p>
+
+<div class="grid g4">
+  <div class="card" style="border-top:4px solid var(--dev)"><b>网关 gateway</b> <span class="muted">:10001</span><p class="note">所有请求的唯一入口：认人、找后台、转过去。</p></div>
+  <div class="card" style="border-top:4px solid var(--kb)"><b>登录 auth</b> <span class="muted">:10011</span><p class="note">各种登录、会话签发和校验、找回密码。经网关 <code>/api/auth/*</code>。</p></div>
+  <div class="card" style="border-top:4px solid var(--ops)"><b>微信凭证 wxtoken</b> <span class="muted">:10021</span><p class="note">保管小程序 secret 和 access_token，代调微信。<b>前端不能调</b>，只给内网服务。</p></div>
+  <div class="card" style="border-top:4px solid var(--write)"><b>事件上报 eventlog</b> <span class="muted">:10071</span><p class="note">收前端埋点写成日志。经网关 <code>/api/eventlog/*</code>。</p></div>
+</div>
+<p class="note">一个仓库四个服务，各自编译、部署、扩容。为什么要有它：否则登录、会话、刷 token 每个产品写一遍；微信 secret 散在各服务配置里；每个产品各开公网入口。参考公司那套，但砍掉服务发现、配置中心、多协议、两地 Redis 双写，因为只有几台机器。</p>
+
+<h2><span class="no">1</span>一次请求怎么走</h2>
+<p class="lead">以视力本 <code>POST /api/vision/GetBaby</code>（带 <code>Bearer sid</code> 或 cookie）为例。</p>
+<div class="card">
+<ol class="steps">
+  <li><b>校验和查路由</b>：必须 POST；路径拆成 Service 和方法；在路由表查到 <code>vision</code>；请求体必须是 JSON 对象。 <span class="out tag t-no">404</span></li>
+  <li><b>限流</b>：只有登录注册、发邮箱码、图片验证码三类，按 IP 和目标在 Redis 计数。 <span class="out tag t-no">429</span></li>
+  <li><b>认人</b>：取 sid（先 <code>Authorization: Bearer</code>，再 cookie）调 <code>auth.GetSession</code>。要登录却没会话 <span class="tag t-bad">401</span>；会话属于别的产品（公共 Service 除外） <span class="tag t-bad">403</span>；auth 续了期，网页 cookie 一起续。</li>
+  <li><b>转给后台</b>：从探活通过的节点里随机挑一个，tRPC + JSON 调 <code>/{后台名}/{方法}</code>。身份放进 metadata：userid、userkey、app、cid、requestId、clientIp。<b>先删掉前端自带的同名字段</b>，没法伪造身份。 <span class="out tag t-no">502 / 504</span></li>
+  <li><b>会话动作并返回</b>：登录方法签发 sid、登出方法清除 sid；后台字段平铺，补上 <code>code</code>、<code>msg</code>、<code>requestId</code>。</li>
+</ol>
+</div>
+<div class="chain" style="margin-top:14px">
+  <div class="node">小程序 / 网页</div><div class="arr">/api/vision/…</div>
+  <div class="node" style="--c:var(--dev);--s:var(--dev-soft)">网关<small>五步</small></div><div class="arr">GetSession</div>
+  <div class="node" style="--c:var(--kb);--s:var(--kb-soft)">auth<small>→ Redis</small></div>
+</div>
+<div class="chain" style="margin-top:6px">
+  <div class="node" style="--c:var(--dev);--s:var(--dev-soft)">网关</div><div class="arr">tRPC + 身份</div>
+  <div class="node">vision_server<small>自己的库、Redis</small></div><div class="arr">要调微信时</div>
+  <div class="node" style="--c:var(--ops);--s:var(--ops-soft)">wxtoken.Proxy</div><div class="arr"></div>
+  <div class="node">api.weixin.qq.com</div>
+</div>
+
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><b>返回约定</b>
+    <p style="margin:6px 0">业务成功或业务错误：HTTP 200，<code>{code, msg, requestId, ...平铺}</code>，<code>code=0</code> 成功。网关自己的错用真实 HTTP 状态码。前端见 401 就重新登录并重发。</p>
+    <p class="note">错误码 7 位：首位 4 客户端 / 5 服务端 · 中间 3 位服务（网关 001、登录 002、微信凭证 003，业务从 100 起）· 末 3 位编号。</p></div>
+  <div class="card"><b>两个防伪造</b>
+    <p style="margin:6px 0"><b>requestId</b>：前端带的 <code>X-Request-Id</code> 合法（1–64 位字母数字和 <code>-_.:</code>）就沿用，否则网关生成；写进响应头、传给后台、出现在整条链路日志里。</p>
+    <p style="margin:6px 0"><b>客户端 IP</b>：只在请求来自本机 nginx 时读 <code>X-Real-IP</code>，否则用 TCP 对端地址。</p></div>
+</div>
+
+<h3>路由表放在库里，每分钟重载 + 探活</h3>
+<div class="grid g2">
+  <div class="card">
+    <svg viewBox="0 0 380 210" width="100%" role="img" aria-label="路由重载与探活循环">
+      <defs><marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>
+      <g font-size="12" text-anchor="middle">
+        <rect x="10" y="20" width="150" height="46" rx="10" fill="var(--dev-soft)" stroke="var(--dev)"/>
+        <text x="85" y="40" fill="var(--ink)" font-weight="700">读 t_gw_service</text><text x="85" y="56" fill="var(--muted)">f_targets（人工维护）</text>
+        <rect x="220" y="20" width="150" height="46" rx="10" fill="var(--card)" stroke="var(--ink)"/>
+        <text x="295" y="40" fill="var(--ink)" font-weight="700">逐节点调 Ping</text><text x="295" y="56" fill="var(--muted)">失败等 1 秒再试一次</text>
+        <rect x="220" y="140" width="150" height="46" rx="10" fill="var(--ops-soft)" stroke="var(--ops)"/>
+        <text x="295" y="160" fill="var(--ink)" font-weight="700">写回 f_valid_targets</text><text x="295" y="176" fill="var(--muted)">值没变不写</text>
+        <rect x="10" y="140" width="150" height="46" rx="10" fill="var(--card)" stroke="var(--line)"/>
+        <text x="85" y="160" fill="var(--ink)" font-weight="700">别的服务直接读</text><text x="85" y="176" fill="var(--muted)">如 auth 找 wxtoken</text>
+        <text x="190" y="108" fill="var(--muted)" font-size="13">每分钟</text>
+      </g>
+      <g stroke="var(--muted)" stroke-width="2" fill="none" marker-end="url(#a2)">
+        <path d="M160 43 L218 43"/><path d="M295 66 L295 138"/><path d="M220 163 L162 163"/>
+      </g>
+    </svg>
+    <p class="note">不通就摘掉，摘掉的继续探，通了加回来。发布时重启的节点被自动绕开。加新后台只插一行，一分钟内生效。</p>
+  </div>
+  <div class="card">
+    <p style="margin-top:0"><b><code>t_gw_service</code></b> 一个 Service 一行：<code>f_service</code> URL 名 · <code>f_app</code> 产品（<code>*</code> 公共）· <code>f_callee</code> tRPC 名 · <code>f_targets</code> / <code>f_ws_targets</code> / <code>f_valid_targets</code> · 默认超时 3 秒 · 默认要不要登录。</p>
+    <p><b><code>t_gw_method</code></b> 只给特殊方法建行：登录要求（跟随 / 要 / 免）· 单独超时（如 AI 解读 30 秒）· 限流规则 · 会话动作（签发 / 清除）。</p>
+    <p class="note"><b>为什么</b>：不用服务发现，几台机器人工维护最简单 · Ping 只看进程活着不查库，否则库一抖全部节点被摘 · 没有管理后台，改路由手写 SQL 放 <code>sql/YYYYMMDD_NN_*.sql</code> · 网关不需要后台的 pb，加后台不改网关代码。</p>
+  </div>
+</div>
+<details><summary>WebSocket <code>wss://域名/ws/{Service}</code></summary><div>
+<p>握手时和 HTTP 一样认人、查产品归属，通过后反向代理到 <code>f_ws_targets</code>，在上游握手头写 <code>X-Gw-Userid</code>、<code>X-Gw-Userkey</code>、<code>X-Gw-App</code>、<code>X-Gw-Cid</code>、<code>X-Gw-Request-Id</code>，先删掉前端自带的任何 <code>X-Gw-*</code>。业务后台的 WebSocket 不做登录，只信这几个头，端口只在内网监听。网关重启会断开连接，前端靠断线重连。数学游戏对战在用。</p>
+</div></details>
+
+<h2><span class="no">2</span>登录与会话</h2>
+<h3>小程序微信登录：auth 拿不到 secret</h3>
+<div class="card">
+<ol class="steps" style="--c:var(--kb)">
+  <li>前端 <code>wx.login</code> 拿一次性 code，调 <code>/api/auth/WxLogin</code>，带 code 和 <code>wx_appid</code>。</li>
+  <li>auth 用 <code>wx_appid</code> 在 <code>t_client</code> 找到是哪个产品的哪个端。</li>
+  <li>auth 经 <code>wxtoken.Proxy</code> 调 <code>jscode2session</code>，URL 里 secret 写成占位符 <code>RRR</code>，<b>由 wxtoken 填真实值</b>。</li>
+  <li>拿到 openid，按（端、登录方式、openid）查用户，没有就建；唯一索引保证并发首次登录不建出两个。</li>
+  <li>开一个会话，返回 sid。</li>
+</ol>
+<p class="note">登录是显式接口，不在业务请求里顺带：微信 code 只能用一次，请求一重试就失败。</p>
+</div>
+
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><b>会话存什么</b>
+<pre class="txt" style="margin-top:8px">sess:{sha256(sid)}  → 用户、端、产品、创建时间
+sess:u:{userid}     → 该用户所有会话的哈希（登出所有设备）</pre>
+    <p class="note">sid 是密码学安全随机数，不含信息；Redis 只存哈希，拿到数据也还原不出 sid。不用 JWT：发出去收不回，没法登出和封号。不存 session_key。</p>
+  </div>
+  <div class="card"><b>滑动续期</b>
+    <svg viewBox="0 0 360 90" width="100%" role="img" aria-label="会话续期时间轴">
+      <rect x="10" y="30" width="340" height="14" rx="7" fill="var(--line)"/>
+      <rect x="10" y="30" width="56" height="14" rx="7" fill="var(--kb)"/>
+      <line x1="38" y1="22" x2="38" y2="52" stroke="var(--write)" stroke-width="2" stroke-dasharray="3 3"/>
+      <g font-size="11" fill="var(--muted)" text-anchor="middle">
+        <text x="10" y="66" text-anchor="start">登录</text>
+        <text x="38" y="16" fill="var(--write)">剩一半才续</text>
+        <text x="66" y="66">30 天</text>
+        <text x="350" y="66" text-anchor="end">最长 180 天，必须重新登录</text>
+      </g>
+    </svg>
+    <p class="note">两个时长在 <code>t_client</code> 按端配置。多处登录不互踢。封号 = 改状态 + 登出所有设备，立即生效。</p>
+  </div>
+</div>
+
+<div class="grid g2" style="margin-top:14px">
+  <div class="card" style="border-left:4px solid var(--dev)"><b>小程序拿 sid</b><p style="margin:6px 0 0">sid 留在响应体，之后每个请求带 <code>Authorization: Bearer sid</code>。</p></div>
+  <div class="card" style="border-left:4px solid var(--dev)"><b>网页拿 sid</b><p style="margin:6px 0 0">网关改写成 HttpOnly 同域 cookie，并从响应体删掉，页面 JS 读不到。网页和 <code>/api</code> 同域，没有跨域问题。登出时一并清 cookie。</p></div>
+</div>
+
+<details><summary>auth 接口与账号规则</summary><div>
+<table>
+<tr><th>接口</th><th>做什么</th></tr>
+<tr><td><code>WxLogin</code></td><td>小程序微信登录</td></tr>
+<tr><td><code>GetImgCaptcha</code></td><td>图片验证码</td></tr>
+<tr><td><code>Register</code>、<code>Login</code></td><td>网页用户名+密码（要图片验证码）</td></tr>
+<tr><td><code>GoogleLogin</code></td><td>网页谷歌登录</td></tr>
+<tr><td><code>GetSession</code></td><td>校验 sid 并按需续期，给网关用</td></tr>
+<tr><td><code>Logout</code>、<code>LogoutAll</code></td><td>登出当前 / 所有设备</td></tr>
+<tr><td><code>SendRecoveryCode</code>、<code>ConfirmRecoveryEmail</code></td><td>设置找回邮箱</td></tr>
+<tr><td><code>SendResetCode</code>、<code>ResetPassword</code></td><td>找回密码</td></tr>
+</table>
+<ul>
+<li>用户挂在<b>端</b>上：一个产品的小程序和网页是两个端，各一套用户，不打通。以后要打通再加 unionid 列和合并表。</li>
+<li>每个产品最多两个端：类型 1 小程序/小游戏只能微信登录；类型 2 网页用用户名密码或谷歌。</li>
+<li>对外 userid 是 32 位随机串，自增 <code>f_uid</code> 只做内部主键：自增或雪花编号发给前端能被数出注册量、挨个扫。</li>
+<li>用户名不分大小写、存小写、不能改；openid 区分大小写；密码 bcrypt。</li>
+<li>找回邮箱只用于找回密码；图片验证码 5 分钟、邮箱码 10 分钟，存 Redis 用过即删；邮件走腾讯云邮件推送，六种语言模板。</li>
+<li>昵称、头像、内容安全归业务后台，auth 只管「你是谁」。</li>
+</ul>
+</div></details>
+
+<h2><span class="no">3</span>微信凭证：只有 wxtoken 能解开 secret</h2>
+<div class="grid g2">
+  <div class="card">
+    <b>Proxy 代调</b>
+    <div class="chain" style="margin-top:8px">
+      <div class="node">auth / 业务后台<small>URL 带 <code>secret=RRR</code><br><code>access_token=RRR</code></small></div>
+      <div class="arr">内网</div>
+      <div class="node" style="--c:var(--ops);--s:var(--ops-soft)">wxtoken<small>换成真实值</small></div>
+      <div class="arr"></div>
+      <div class="node">api.weixin.qq.com<small>只允许这个域名</small></div>
+    </div>
+    <p class="note">原样返回微信响应；遇到 40001（token 失效）强制刷新一次再重试。微信登录、内容安全检查、订阅消息都走它。不经网关，调用方从 <code>f_valid_targets</code> 找节点。</p>
+  </div>
+  <div class="card">
+    <b>定时刷新 access_token</b>
+    <p style="margin:6px 0">每分钟检查一次（<code>token.refreshSeconds</code>，默认 60），快到期的调 <code>stable_token</code> 换新，存 Redis <code>wx:token:{wx_appid}</code>。多节点用 Redis 锁保证同一周期只有一台在刷。</p>
+    <b>secret 怎么保管</b>
+    <p style="margin:6px 0">存在 <code>db_wxtoken.t_wx_app.f_secret_enc</code>，AES-GCM 加密；主密钥在 wxtoken 线上配置（来自工作台密钥表），<code>f_key_ver</code> 记版本，可轮换。</p>
+    <p class="note">新加小程序：插一行，secret 用 <code>wxtoken/cmd/encsecret</code>（从标准输入粘贴，不进 shell 历史）或 <code>dev_tool/secretbox</code> 加密；不需刷 token 的设 <code>f_refresh_token=0</code>。</p>
+  </div>
+</div>
+
+<h2><span class="no">4</span>事件上报</h2>
+<div class="chain">
+  <div class="node">前端<small>攒一批，最多 100 条</small></div><div class="arr">ReportBatch</div>
+  <div class="node" style="--c:var(--write);--s:var(--write-soft)">eventlog<small>校验、校准时间、覆盖身份</small></div><div class="arr">一条一行 JSON</div>
+  <div class="node">event.log<small>50MB × 10 个，7 天</small></div><div class="arr">采集</div>
+  <div class="node">腾讯云日志服务<small>在这里检索</small></div>
+</div>
+<p class="note">不写数据库，量大也不压库。</p>
+<details><summary>能回答的问题与规则</summary><div>
+<table>
+<tr><th>问题</th><th>靠什么</th></tr>
+<tr><td>某用户按时间进出了哪些页面</td><td>userkey</td></tr>
+<tr><td>每次打开页面停留多久</td><td>同一 <code>page_id</code> 的进页到离页</td></tr>
+<tr><td>一次打开小程序逛了哪些页</td><td>同一 <code>launch_id</code></td></tr>
+<tr><td>从哪个页面跳过来</td><td><code>referrer_path</code></td></tr>
+<tr><td>没登录用户的轨迹</td><td><code>device_id</code></td></tr>
+</table>
+<ul>
+<li>登录了就用网关会话里的真实身份覆盖前端传的值；没登录照收，身份留空。</li>
+<li>事件真实时间 = 接收时间 −（发送时间 − 事件时间）；手机时钟偏离超过 24 小时直接用服务端时间。</li>
+<li>一条坏的跳过，返回收下几条、丢了几条；只有整批不对才报错。</li>
+<li>事件带开发版 / 体验版 / 正式版，查线上能滤掉自己调试的数据。</li>
+</ul>
+</div></details>
+
+<h2><span class="no">5</span>数据、部署与接入</h2>
+<div class="grid g2">
+  <div class="card"><b>数据存在哪</b>
+    <table>
+      <tr><td><code>db_gateway</code></td><td>路由表</td></tr>
+      <tr><td><code>db_auth</code></td><td><code>t_app</code> 产品、<code>t_client</code> 端、<code>t_user</code> 用户</td></tr>
+      <tr><td><code>db_wxtoken</code></td><td><code>t_wx_app</code> 和加密 secret</td></tr>
+      <tr><td>Redis（分 db）</td><td>会话、验证码、邮箱码 · 限流计数 · access_token、刷新锁</td></tr>
+    </table>
+    <p class="note">一个服务一个库，三个库在同一台 MySQL（国内 5.7），排序规则 <code>utf8mb4_general_ci</code>。</p>
+  </div>
+  <div class="card"><b>挂在网关后面的 Service</b>
+    <table>
+      <tr><td><code>auth</code> <code>wxtoken</code> <code>eventlog</code></td><td>公共</td></tr>
+      <tr><td><code>math</code></td><td>数学游戏，带 WebSocket</td></tr>
+      <tr><td><code>baby</code></td><td>身高本</td></tr>
+      <tr><td><code>vision</code></td><td>视力本</td></tr>
+      <tr><td><code>review</code></td><td>复盘本</td></tr>
+    </table>
+  </div>
+</div>
+<div class="grid g2" style="margin-top:14px">
+  <div class="card zone" style="--c:var(--dev)"><span class="zl">国内 gz</span>
+    <p style="margin:4px 0">gzwg：网关、登录、微信凭证、事件上报各两个节点 · 广州公共服务库 MySQL 5.7 · 广州云 Redis：登录 db0、网关 db1、微信凭证 db2</p></div>
+  <div class="card zone" style="--c:var(--write)"><span class="zl">海外 gg</span>
+    <p style="margin:4px 0">gg：网关、登录、事件上报各两个节点 · 硅谷云 MySQL · gg 本机 Redis · 暂时只有数学游戏，没部署微信凭证</p></div>
+</div>
+<p class="note">同一套代码，配置按地域分，数据不互通。每服务两个节点、端口相邻。整套发布被依赖的先发：微信凭证 → 登录 → 网关 → 业务后台。服务间不做调用鉴权，靠内网隔离。机器与域名见 <a href="环境.html">环境</a>。</p>
+
+<details><summary>接入一个新的业务后台（6 步）</summary><div>
+<ol>
+<li>后台用 tRPC，proto 加 <code>rpc Ping</code>（用 toolbox 默认实现）；用 toolbox 从 metadata 读 userid、userkey，自己不做登录。</li>
+<li><code>db_auth</code> 登记产品 <code>t_app</code> 和端 <code>t_client</code>（小程序填 <code>wx_appid</code>）。</li>
+<li>小程序在 <code>db_wxtoken.t_wx_app</code> 登记，secret 加密后存。</li>
+<li><code>t_gw_service</code> 加路由，特殊方法加 <code>t_gw_method</code>；SQL 放 <code>sql/</code>，仓库里节点写本机地址，上线另 UPDATE。</li>
+<li>业务机防火墙只放网关所在机器的内网访问这两个端口。</li>
+<li>用工作台登记、发布，接好日志和监控（顺序见 workbench 登记）。</li>
+</ol>
+<p class="note">完整例子：common_server 的 <code>docs/部署/vision-挂网关.md</code>。</p>
+</div></details>
+<details><summary>本机怎么跑 · 代码在哪</summary><div>
+<ol>
+<li>本机 MySQL 跑 <code>sql/20261024_01_init.sql</code> 建三个库，再跑路由 SQL 和 <code>20261102_01_local_ports.sql</code>，节点指向本机端口。</li>
+<li>各服务 <code>config/local/</code> 连本机 MySQL、Redis。</li>
+<li>工作台按顺序起：微信凭证 → 登录 → 网关 → 业务后台。</li>
+<li>从 <code>http://127.0.0.1:10001/api/...</code> 调进来，和线上一样。</li>
+</ol>
+<table>
+<tr><td>网关处理请求</td><td><code>gateway/service/httpapi/handler.go</code></td></tr>
+<tr><td>探活、选节点</td><td><code>gateway/cache/node.go</code></td></tr>
+<tr><td>WebSocket 代理</td><td><code>gateway/service/httpapi/ws.go</code></td></tr>
+<tr><td>会话读写</td><td><code>auth/logic/session/</code></td></tr>
+<tr><td>各种登录</td><td><code>auth/logic/wxlogin</code>、<code>weblogin</code>、<code>googlelogin</code>、<code>recovery</code>、<code>captcha</code></td></tr>
+<tr><td>刷 token、代调</td><td><code>wxtoken/task/</code>、<code>wxtoken/logic/proxy/</code></td></tr>
+<tr><td>埋点</td><td><code>eventlog/logic/report/</code></td></tr>
+<tr><td>建表、改表、挂路由</td><td><code>sql/</code></td></tr>
+<tr><td>决定与术语</td><td><code>docs/adr/</code>、<code>CONTEXT.md</code></td></tr>
+</table>
+<p class="note">读身份的函数、默认 Ping、错误码约定在公共库 toolbox（<code>trpcutil</code>、<code>errcode</code>）。</p>
+</div></details>
+
+<div class="foot"><a href="超级个体工作台总纲.html">超级个体工作台总纲</a></div>
+</main>
+</body>
+</html>

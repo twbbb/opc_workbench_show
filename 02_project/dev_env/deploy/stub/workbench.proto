@@ -1,0 +1,2834 @@
+syntax = "proto3";
+
+// 工作台的接口。
+// Workbench：页面和 MCP 共用；每个方法用 mcp_rule 声明成 MCP 工具，工具说明写在 description 里。
+// Page：只给页面用，不是 MCP 工具。页面要的大块数据（总览、全部状态、公司服务列表）走这里，不往 MCP 工具里塞。
+// 字段说明写在 field_options 的 description，必填参数再标 required；工具说明写法见 .scratch/20261112_MCP协议/spec.md。
+// 生成：./stub/gen.sh。改了这里要重新生成。
+package trpc.devtool.workbench;
+
+option go_package = "workbench/stub/workbenchpb";
+
+import "trpc/mcp/mcp.proto";
+
+// ---------- 枚举 ----------
+
+// 项目归属，和 t_project.f_kind 一致
+enum ProjectKind {
+  PROJECT_KIND_UNKNOWN = 0;    // 未指定
+  PROJECT_KIND_PERSONAL = 1;   // 个人项目：工作台管发布、配置、运维
+  PROJECT_KIND_COMPANY = 2;    // 公司项目：工作台只管分支、本机启动和快速发布
+  PROJECT_KIND_KNOWLEDGE = 3;  // 知识项目：领域或资源的一级目录，只供对话和经验归属
+}
+
+// 项目状态，和页面上看到的跟进中、归档中一致。
+// 代码项目存在 t_project.f_status。知识项目目录还在就是跟进中，目录不在就是归档中。
+// PROJECT_STATUS_ALL 只用于 list_projects 的筛选，不能写入。
+enum ProjectStatus {
+  PROJECT_STATUS_UNKNOWN = 0;    // 未指定。list_projects 不填时只返回跟进中；save_project 新建时当作跟进中，修改时表示不改
+  PROJECT_STATUS_FOLLOWING = 1;  // 跟进中
+  PROJECT_STATUS_ARCHIVED = 2;   // 归档中
+  PROJECT_STATUS_ALL = 3;        // 只用于筛选：跟进中和归档中都返回
+}
+
+// 服务类型，和 t_service.f_type 一致
+enum ServiceKind {
+  SERVICE_KIND_UNKNOWN = 0;  // 未指定
+  SERVICE_KIND_GO = 1;       // Go 服务
+  SERVICE_KIND_STATIC = 2;   // 静态站
+  SERVICE_KIND_MINI = 3;     // 小程序、小游戏
+  SERVICE_KIND_SCRIPT = 4;   // 仓库脚本
+  SERVICE_KIND_VIEW = 5;     // 只看：只登记地址和常用命令，不发布
+}
+
+// 一次操作
+enum RunKind {
+  RUN_KIND_UNKNOWN = 0;   // 未指定
+  RUN_KIND_DEPLOY = 1;    // 发布
+  RUN_KIND_CONFIG = 2;    // 发配置
+  RUN_KIND_RESTART = 3;   // 重启
+  RUN_KIND_ROLLBACK = 4;  // 回滚
+  RUN_KIND_REGION = 5;    // 整套发布
+  RUN_KIND_KUAI = 6;      // 公司服务快速发布
+}
+
+// 一次操作的状态
+enum RunStatus {
+  RUN_STATUS_UNKNOWN = 0;      // 未指定
+  RUN_STATUS_RUNNING = 1;      // 进行中
+  RUN_STATUS_OK = 2;           // 成功
+  RUN_STATUS_FAIL = 3;         // 失败
+  RUN_STATUS_INTERRUPTED = 4;  // 中断：工作台在它跑完前退出了
+  RUN_STATUS_STOPPED = 5;      // 已停止：用户停掉，当前步骤被杀掉，后面的步骤不再跑
+}
+
+// 步骤类型
+enum StepKind {
+  STEP_KIND_UNKNOWN = 0;  // 未指定
+  STEP_KIND_SERVICE = 1;  // 服务的操作
+  STEP_KIND_GIT = 2;      // 发布前同步代码
+}
+
+// 步骤状态
+enum StepStatus {
+  STEP_STATUS_UNKNOWN = 0;  // 未指定
+  STEP_STATUS_PENDING = 1;  // 等待
+  STEP_STATUS_RUNNING = 2;  // 进行中
+  STEP_STATUS_OK = 3;       // 成功
+  STEP_STATUS_FAIL = 4;     // 失败
+  STEP_STATUS_SKIPPED = 5;  // 前面失败或被停止，跳过
+  STEP_STATUS_STOPPED = 6;  // 用户停止，这一步被杀掉
+}
+
+// 一次操作里一个节点的结果
+enum NodeRunStatus {
+  NODE_RUN_STATUS_UNKNOWN = 0;  // 未指定
+  NODE_RUN_STATUS_PENDING = 1;  // 未执行
+  NODE_RUN_STATUS_RUNNING = 2;  // 进行中
+  NODE_RUN_STATUS_OK = 3;       // 成功
+  NODE_RUN_STATUS_FAIL = 4;     // 失败
+}
+
+// 端口是否在听
+enum ListenState {
+  LISTEN_STATE_UNKNOWN = 0;        // 未指定
+  LISTEN_STATE_NOT_CHECKED = 1;    // 没配端口，不查
+  LISTEN_STATE_LISTENING = 2;      // 在听
+  LISTEN_STATE_NOT_LISTENING = 3;  // 没在听
+}
+
+// 探活结果
+enum ProbeState {
+  PROBE_STATE_UNKNOWN = 0;  // 未指定
+  PROBE_STATE_NONE = 1;     // 没有探活
+  PROBE_STATE_OK = 2;       // 通
+  PROBE_STATE_FAIL = 3;     // 不通
+}
+
+// 找服务的结果
+enum SearchResult {
+  SEARCH_RESULT_UNKNOWN = 0;    // 未指定
+  SEARCH_RESULT_UNIQUE = 1;     // 只有一个，直接用它的 key
+  SEARCH_RESULT_MULTIPLE = 2;   // 有多个，列给用户选，不要自己挑
+  SEARCH_RESULT_NOT_FOUND = 3;  // 没找到，换个词
+}
+
+// 终端从哪里打开
+enum TerminalVia {
+  TERMINAL_VIA_UNKNOWN = 0;   // 未指定
+  TERMINAL_VIA_CMUX = 1;      // cmux
+  TERMINAL_VIA_TERMINAL = 2;  // 系统自带的终端
+}
+
+// 本机进程的状态
+enum LocalState {
+  LOCAL_STATE_UNKNOWN = 0;  // 未指定
+  LOCAL_STATE_STOPPED = 1;  // 没在跑
+  LOCAL_STATE_RUNNING = 2;  // 在跑
+}
+
+// 经验类型，和 t_experience.f_type 一致
+enum ExperienceType {
+  EXPERIENCE_TYPE_UNKNOWN = 0;   // 未指定
+  EXPERIENCE_TYPE_PITFALL = 1;   // 隐藏约束：反直觉规则、踩坑、验证口径
+  EXPERIENCE_TYPE_DATAFLOW = 2;  // 数据链路：跨模块或跨服务协作流转
+  EXPERIENCE_TYPE_NAMING = 3;    // 术语指引：内部黑话、缩写或反直觉代码位置
+}
+
+// 经验状态，和 t_experience.f_status 一致
+enum ExperienceStatus {
+  EXPERIENCE_STATUS_UNKNOWN = 0;    // 未指定
+  EXPERIENCE_STATUS_PENDING = 1;    // 待确认：刚从对话提出来，未生效
+  EXPERIENCE_STATUS_CONFIRMED = 2;  // 已确认：有效，list_experiences 会返回
+  EXPERIENCE_STATUS_IGNORED = 3;    // 已忽略：不采纳，防对话重跑时重复提取
+  EXPERIENCE_STATUS_CONFLICT = 4;   // 冲突：与已有确认经验相反或重复，挂起待裁决
+}
+
+// 需求状态，和 t_requirement.f_status 一致
+enum RequirementStatus {
+  REQUIREMENT_STATUS_UNKNOWN = 0;  // 未指定
+  REQUIREMENT_STATUS_ACTIVE = 1;   // 进行中
+  REQUIREMENT_STATUS_DONE = 2;     // 已完成
+  REQUIREMENT_STATUS_IGNORED = 3;  // 已忽略/作废
+}
+
+// 计划任务的执行类型，和 t_plan_task.f_kind 一致
+enum PlanTaskKind {
+  PLAN_TASK_KIND_UNKNOWN = 0;  // 未指定
+  PLAN_TASK_KIND_PYTHON = 1;   // python3 跑脚本
+  PLAN_TASK_KIND_SHELL = 2;    // bash 跑脚本
+}
+
+// 计划任务启用状态，和 t_plan_task.f_status 一致
+enum PlanTaskStatus {
+  PLAN_TASK_STATUS_UNKNOWN = 0;   // 未指定。SavePlanTask 新建时当作启用
+  PLAN_TASK_STATUS_ENABLED = 1;   // 启用：到点会跑
+  PLAN_TASK_STATUS_DISABLED = 2;  // 停用：到点不跑，立即执行仍可
+}
+
+// 任务记录状态，和 t_plan_task_run.f_status 一致
+enum PlanTaskRunStatus {
+  PLAN_TASK_RUN_STATUS_UNKNOWN = 0;  // 未指定
+  PLAN_TASK_RUN_STATUS_RUNNING = 1;  // 进行中
+  PLAN_TASK_RUN_STATUS_OK = 2;       // 成功，退出码 0
+  PLAN_TASK_RUN_STATUS_FAIL = 3;     // 失败：非 0 退出或起不来
+  PLAN_TASK_RUN_STATUS_TIMEOUT = 4;  // 超时被杀掉
+  PLAN_TASK_RUN_STATUS_STOPPED = 5;  // 用户停止
+  PLAN_TASK_RUN_STATUS_SKIPPED = 6;  // 到点触发时上次还在跑，跳过
+}
+
+// 任务记录怎么触发的，和 t_plan_task_run.f_trigger 一致
+enum PlanTaskTrigger {
+  PLAN_TASK_TRIGGER_UNKNOWN = 0;  // 未指定
+  PLAN_TASK_TRIGGER_CRON = 1;     // 到点
+  PLAN_TASK_TRIGGER_MANUAL = 2;   // 立即执行
+}
+
+// ---------- 通用请求 ----------
+
+// 仅携带服务 key 的请求
+message KeyReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key，格式 <项目 key>/<服务名>，从 search_service 或 list_projects 取",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// 不需要请求参数的接口使用的空消息
+message Empty {}
+
+// ---------- 找服务 ----------
+
+// 服务的一行摘要：list_projects 和 search_service 用
+message ServiceBrief {
+  string key = 1 [(trpc.mcp.field_options).description = "服务 key，后面查看和操作都用它"];
+  string name = 2 [(trpc.mcp.field_options).description = "服务名"];
+  string title = 3 [(trpc.mcp.field_options).description = "显示名"];
+  ServiceKind kind = 4 [(trpc.mcp.field_options).description = "服务类型"];
+  ProjectKind project_kind = 5 [(trpc.mcp.field_options).description = "个人服务还是公司服务；公司服务只支持分支、本机启动和快速发布"];
+  string region = 6 [(trpc.mcp.field_options).description = "主地域编号，公司服务和只看服务为空"];
+  string error = 7 [(trpc.mcp.field_options).description = "登记校验不过的原因，有就不能发布"];
+}
+
+// 项目的一行摘要
+message ProjectBrief {
+  string key = 1 [(trpc.mcp.field_options).description = "项目 key。个人和公司项目相对 02_project；知识项目相对知识库根，例如 03_领域/家庭"];
+  string title = 2 [(trpc.mcp.field_options).description = "显示名。知识项目形如「领域-家庭」"];
+  ProjectKind kind = 3 [(trpc.mcp.field_options).description = "个人、公司或知识"];
+  string summary = 4 [(trpc.mcp.field_options).description = "描述。代码项目仍取项目目录 AGENTS.md 里本目录做什么的那句；知识项目是同步进来的该目录 AGENTS.md 全文，没有这份文件则为空"];
+  repeated ServiceBrief services = 5 [(trpc.mcp.field_options).description = "项目里的服务。知识项目为空"];
+  ProjectStatus status = 6 [(trpc.mcp.field_options).description = "跟进中或归档中"];
+}
+
+// ListProjects 接口的请求
+message ListProjectsReq {
+  ProjectKind kind = 1 [(trpc.mcp.field_options).description = "只看这一类项目。不填返回个人、公司和知识。可填 PROJECT_KIND_KNOWLEDGE 只看知识项目"];
+  ProjectStatus status = 2 [(trpc.mcp.field_options).description = "只看这一状态。不填或未指定只返回跟进中；PROJECT_STATUS_ARCHIVED 只看归档中；PROJECT_STATUS_ALL 返回跟进中和归档中"];
+}
+
+// ListProjects 接口的响应
+message ListProjectsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated ProjectBrief projects = 3 [(trpc.mcp.field_options).description = "项目和它的服务摘要，按登记顺序"];
+  string hint = 4 [(trpc.mcp.field_options).description = "下一步怎么做"];
+}
+
+// SearchService 接口的请求
+message SearchServiceReq {
+  string query = 1 [
+    (trpc.mcp.field_options).description = "要找的服务：key、服务名、显示名、项目名、节点名、机器或内部平台应用名的一部分，例如 auth、shop",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// SearchService 接口的响应
+message SearchServiceRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  SearchResult result = 3 [(trpc.mcp.field_options).description = "只有一个、有多个、没找到"];
+  repeated ServiceBrief services = 4 [(trpc.mcp.field_options).description = "找到的服务"];
+  string hint = 5 [(trpc.mcp.field_options).description = "下一步怎么做"];
+}
+
+// ---------- 服务信息 ----------
+
+// 服务的一个节点
+message Node {
+  string name = 1 [(trpc.mcp.field_options).description = "节点名，例如 auth-1，重启和回滚用它"];
+  string machine = 2 [(trpc.mcp.field_options).description = "机器编号，也是 ssh 别名；小程序为空"];
+  string dir = 3 [(trpc.mcp.field_options).description = "机器上的目录"];
+  string unit = 4 [(trpc.mcp.field_options).description = "systemd 单元，静态站为空"];
+  int32 port = 5 [(trpc.mcp.field_options).description = "业务端口，0 表示不查"];
+  string bin = 6 [(trpc.mcp.field_options).description = "二进制名"];
+  string config = 7 [(trpc.mcp.field_options).description = "要发上去的线上配置目录，相对仓库"];
+}
+
+// 一个服务在本机跑着的进程
+message LocalProcess {
+  LocalState state = 1 [(trpc.mcp.field_options).description = "没在跑 / 在跑"];
+  int32 pid = 2 [(trpc.mcp.field_options).description = "进程号，没在跑为 0"];
+  int32 port = 3 [(trpc.mcp.field_options).description = "本机配置里的端口"];
+  ListenState listen = 4 [(trpc.mcp.field_options).description = "端口是否在听"];
+  string started_at = 5 [(trpc.mcp.field_options).description = "启动时间 2006-01-02 15:04:05"];
+  string error = 6 [(trpc.mcp.field_options).description = "pid 还在但进程没了、端口没在听等"];
+  string log_path = 7 [(trpc.mcp.field_options).description = "标准输出日志，相对工作台根目录"];
+  repeated string split = 8 [(trpc.mcp.field_options).description = "当前本机分流，如 /api/math、/ws/math。没有时为空。进程已停但还没 stop_local 时仍在"];
+}
+
+// 一个服务的登记和能做的操作。不含线上状态（get_status）、配置文件（list_configs）、操作记录（list_runs）
+message Service {
+  string key = 1 [(trpc.mcp.field_options).description = "服务 key"];
+  string name = 2 [(trpc.mcp.field_options).description = "服务名"];
+  string title = 3 [(trpc.mcp.field_options).description = "显示名"];
+  ServiceKind kind = 4 [(trpc.mcp.field_options).description = "服务类型"];
+  string project_key = 5 [(trpc.mcp.field_options).description = "所属项目 key，页面提交代码用它"];
+  ProjectKind project_kind = 6 [(trpc.mcp.field_options).description = "个人或公司"];
+  string region = 7 [(trpc.mcp.field_options).description = "主地域编号"];
+  string dir = 8 [(trpc.mcp.field_options).description = "服务目录的绝对路径"];
+  string repo_dir = 9 [(trpc.mcp.field_options).description = "服务所在 git 仓库的绝对路径"];
+  string git_path = 10 [(trpc.mcp.field_options).description = "只看仓库里这个子目录的提交和改动，空表示整个仓库"];
+  string probe_url = 11 [(trpc.mcp.field_options).description = "从本机 GET 的入口"];
+  string note = 12 [(trpc.mcp.field_options).description = "备注"];
+  string error = 13 [(trpc.mcp.field_options).description = "登记校验不过的原因，有就不能发布"];
+  repeated Node nodes = 14 [(trpc.mcp.field_options).description = "节点；公司服务和只看服务为空"];
+  bool can_deploy = 15 [(trpc.mcp.field_options).description = "能发布（deploy）"];
+  bool can_config = 16 [(trpc.mcp.field_options).description = "能发配置（deploy_config）"];
+  bool can_restart = 17 [(trpc.mcp.field_options).description = "能重启节点（restart）"];
+  bool can_rollback = 18 [(trpc.mcp.field_options).description = "能回滚节点（rollback）"];
+  bool can_local = 19 [(trpc.mcp.field_options).description = "能本机启动（start_local）"];
+  LocalProcess local = 20 [(trpc.mcp.field_options).description = "本机进程；不能本机启动时为空"];
+  repeated string build = 21 [(trpc.mcp.field_options).description = "小程序上传前在服务目录执行的命令"];
+  string version_file = 22 [(trpc.mcp.field_options).description = "小程序的版本文件，相对服务目录"];
+  string site = 23 [(trpc.mcp.field_options).description = "只看服务的对外地址"];
+  string command = 24 [(trpc.mcp.field_options).description = "只看服务的常用命令"];
+  string zhiyan_app = 25 [(trpc.mcp.field_options).description = "公司服务的内部平台应用英文名"];
+  int64 zhiyan_app_id = 26 [(trpc.mcp.field_options).description = "公司服务的内部平台应用 ID"];
+}
+
+// GetService 接口的响应
+message GetServiceRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  Service service = 3 [(trpc.mcp.field_options).description = "服务"];
+  string running_run_id = 4 [(trpc.mcp.field_options).description = "这个服务正在跑的操作，没有为空"];
+  string hint = 5 [(trpc.mcp.field_options).description = "下一步怎么做"];
+}
+
+// ---------- 线上状态 ----------
+
+// 节点目录里 version.json 的内容
+message Version {
+  string commit = 1 [(trpc.mcp.field_options).description = "编译用的提交"];
+  bool dirty = 2 [(trpc.mcp.field_options).description = "编译时有未提交改动"];
+  string built_at = 3 [(trpc.mcp.field_options).description = "编译时间"];
+  string script = 4 [(trpc.mcp.field_options).description = "谁发的"];
+  string wx = 5 [(trpc.mcp.field_options).description = "小程序版本号 x.y.z"];
+}
+
+// 一个节点的线上状态
+message NodeStatus {
+  string name = 1 [(trpc.mcp.field_options).description = "节点名"];
+  string machine = 2 [(trpc.mcp.field_options).description = "机器"];
+  string dir = 3 [(trpc.mcp.field_options).description = "机器上的目录"];
+  string error = 4 [(trpc.mcp.field_options).description = "连不上机器或读不出状态"];
+  bool deployed = 5 [(trpc.mcp.field_options).description = "机器上有这个目录"];
+  string active = 6 [(trpc.mcp.field_options).description = "systemctl is-active 的输出，静态站为空"];
+  ListenState listen = 7 [(trpc.mcp.field_options).description = "端口是否在听"];
+  ProbeState probe = 8 [(trpc.mcp.field_options).description = "探活"];
+  Version version = 9 [(trpc.mcp.field_options).description = "线上版本，没有表示未知"];
+  Version prev = 10 [(trpc.mcp.field_options).description = "回滚后会变成的版本，没有表示未知"];
+  bool has_prev = 11 [(trpc.mcp.field_options).description = "机器上有 .prev 二进制，能回滚"];
+  int32 behind = 12 [(trpc.mcp.field_options).description = "本地比这个节点多几个提交，-1 表示算不出"];
+  bool healthy = 13 [(trpc.mcp.field_options).description = "节点正常"];
+}
+
+// 本地仓库
+message LocalGit {
+  string head = 1 [(trpc.mcp.field_options).description = "本地 HEAD"];
+  string subject = 2 [(trpc.mcp.field_options).description = "HEAD 的提交说明"];
+  bool dirty = 3 [(trpc.mcp.field_options).description = "服务目录有未提交改动"];
+  string error = 4 [(trpc.mcp.field_options).description = "读不到仓库"];
+}
+
+// 一个服务的线上状态
+message ServiceStatus {
+  string key = 1 [(trpc.mcp.field_options).description = "服务 key"];
+  repeated NodeStatus nodes = 2 [(trpc.mcp.field_options).description = "各节点"];
+  bool inconsistent = 3 [(trpc.mcp.field_options).description = "各节点线上版本不同，通常是上次发布中途失败"];
+  string online = 4 [(trpc.mcp.field_options).description = "各节点一致时的线上提交"];
+  int32 behind = 5 [(trpc.mcp.field_options).description = "落后最多的节点落后几个提交，-1 表示算不出"];
+  string probe_url_result = 6 [(trpc.mcp.field_options).description = "入口探测结果：ok 或 fail：原因；没配入口为空"];
+  LocalGit local = 7 [(trpc.mcp.field_options).description = "本地仓库"];
+}
+
+// 一条提交
+message Commit {
+  string hash = 1 [(trpc.mcp.field_options).description = "短哈希"];
+  string author = 2 [(trpc.mcp.field_options).description = "作者"];
+  string date = 3 [(trpc.mcp.field_options).description = "时间"];
+  string subject = 4 [(trpc.mcp.field_options).description = "提交说明"];
+}
+
+// GetStatus 接口的响应
+message GetStatusRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  ServiceStatus status = 3 [(trpc.mcp.field_options).description = "各节点线上状态"];
+  string pending_since = 4 [(trpc.mcp.field_options).description = "待发布的提交从这一版算起，空表示线上版本未知"];
+  repeated Commit pending = 5 [(trpc.mcp.field_options).description = "本地比线上多出的提交；线上版本未知时是最近 20 个"];
+  string pending_error = 6 [(trpc.mcp.field_options).description = "读不出提交的原因"];
+}
+
+// ---------- 线上配置 ----------
+
+// 一份线上配置
+message ConfigFile {
+  string path = 1 [(trpc.mcp.field_options).description = "相对仓库，get_config 和 save_config 用它"];
+  string mod_time = 2 [(trpc.mcp.field_options).description = "修改时间"];
+  bool missing = 3 [(trpc.mcp.field_options).description = "登记了但目录不存在"];
+}
+
+// ListConfigs 接口的响应
+message ListConfigsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated ConfigFile configs = 3 [(trpc.mcp.field_options).description = "各节点要发上去的线上配置文件，同一目录只列一次"];
+  string hint = 4 [(trpc.mcp.field_options).description = "下一步怎么做"];
+}
+
+// GetConfig 接口的请求
+message ConfigReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string path = 2 [
+    (trpc.mcp.field_options).description = "配置文件路径，相对仓库，从 list_configs 取",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// SaveConfig 接口的请求
+message SaveConfigReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string path = 2 [
+    (trpc.mcp.field_options).description = "配置文件路径，相对仓库，必须是 list_configs 里已有的文件",
+    (trpc.mcp.field_options).required = true
+  ];
+  string content = 3 [
+    (trpc.mcp.field_options).description = "写回的全文。${变量} 保持原样，不要填密钥表里的值",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// GetConfig 和 SaveConfig 接口返回的配置正文
+message ConfigBody {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string path = 3 [(trpc.mcp.field_options).description = "相对仓库"];
+  string content = 4 [(trpc.mcp.field_options).description = "原文，${变量} 没替换"];
+  string mod_time = 5 [(trpc.mcp.field_options).description = "修改时间"];
+  string yaml_error = 6 [(trpc.mcp.field_options).description = "原文不是合法 YAML 的原因，空表示合法"];
+}
+
+// ---------- 操作记录 ----------
+
+// 一次操作里一个节点的结果
+message RunNode {
+  string name = 1 [(trpc.mcp.field_options).description = "节点名"];
+  NodeRunStatus status = 2 [(trpc.mcp.field_options).description = "结果"];
+  bool rolled_back = 3 [(trpc.mcp.field_options).description = "失败后已换回上一版"];
+}
+
+// 一次操作的一步
+message Step {
+  StepKind kind = 1 [(trpc.mcp.field_options).description = "服务的操作或同步代码"];
+  string key = 2 [(trpc.mcp.field_options).description = "服务 key；同步代码时是项目 key"];
+  string node = 3 [(trpc.mcp.field_options).description = "重启、回滚针对的节点"];
+  string commit = 4 [(trpc.mcp.field_options).description = "编译用的提交"];
+  bool dirty = 5 [(trpc.mcp.field_options).description = "编译时有未提交改动"];
+  StepStatus status = 6 [(trpc.mcp.field_options).description = "状态"];
+  int32 exit_code = 7 [(trpc.mcp.field_options).description = "退出码"];
+  repeated RunNode nodes = 8 [(trpc.mcp.field_options).description = "各节点的结果"];
+}
+
+// 一条操作记录
+message Run {
+  string id = 1 [(trpc.mcp.field_options).description = "记录编号，get_run 用它"];
+  RunKind kind = 2 [(trpc.mcp.field_options).description = "操作"];
+  string title = 3 [(trpc.mcp.field_options).description = "标题"];
+  RunStatus status = 4 [(trpc.mcp.field_options).description = "状态"];
+  string started_at = 5 [(trpc.mcp.field_options).description = "开始时间 2006-01-02 15:04:05"];
+  string ended_at = 6 [(trpc.mcp.field_options).description = "结束时间，没结束为空"];
+  repeated string checklist = 7 [(trpc.mcp.field_options).description = "前置检查"];
+  repeated Step steps = 8 [(trpc.mcp.field_options).description = "步骤"];
+  bool paused = 9 [(trpc.mcp.field_options).description = "进行中且已暂停，继续后接着跑当前步骤"];
+  int64 requirement_id = 10 [(trpc.mcp.field_options).description = "关联需求 ID；无关联为 0"];
+  string requirement_slug = 11 [(trpc.mcp.field_options).description = "关联需求标识；无关联为空"];
+  string requirement_title = 12 [(trpc.mcp.field_options).description = "关联需求标题；无关联为空"];
+}
+
+// ListRuns 接口的请求
+message ListRunsReq {
+  string key = 1 [(trpc.mcp.field_options).description = "只看和这个服务有关的，不填看全部"];
+  int32 limit = 2 [(trpc.mcp.field_options).description = "最多几条，默认 20"];
+}
+
+// ListRuns 接口的响应
+message ListRunsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated Run runs = 3 [(trpc.mcp.field_options).description = "按时间倒序，不含输出"];
+  string running_run_id = 4 [(trpc.mcp.field_options).description = "正在跑的操作，没有为空"];
+}
+
+// GetRun 接口的请求
+message GetRunReq {
+  string id = 1 [
+    (trpc.mcp.field_options).description = "记录编号，发起操作和 list_runs 都会给",
+    (trpc.mcp.field_options).required = true
+  ];
+  int32 wait_seconds = 2 [(trpc.mcp.field_options).description = "等它跑完最多几秒，0 不等，最大 300"];
+  int64 offset = 3 [(trpc.mcp.field_options).description = "从输出的这个位置读起，用上次返回的 next_offset；不给就读最后几行"];
+  int32 tail_lines = 4 [(trpc.mcp.field_options).description = "没给 offset 时只返回最后几行，默认 80"];
+}
+
+// GetRun 和 ReadRunLog 接口的响应
+message RunLogRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  Run run = 3 [(trpc.mcp.field_options).description = "记录"];
+  string log = 4 [(trpc.mcp.field_options).description = "输出"];
+  int64 next_offset = 5 [(trpc.mcp.field_options).description = "下次从这里接着读"];
+}
+
+// ---------- 改线上 ----------
+
+// AllocatePorts 接口的请求
+message AllocatePortsReq {
+  string machine = 1 [
+    (trpc.mcp.field_options).description = "机器编号，例如 gzwg，get_service 的节点里有",
+    (trpc.mcp.field_options).required = true
+  ];
+  int32 count = 2 [(trpc.mcp.field_options).description = "节点数，默认 2"];
+}
+
+// AllocatePorts 接口返回的端口分配建议
+message PortPlan {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string machine = 3 [(trpc.mcp.field_options).description = "机器"];
+  repeated int32 ports = 4 [(trpc.mcp.field_options).description = "各节点的 port"];
+  repeated int32 metrics_ports = 5 [(trpc.mcp.field_options).description = "各节点的 vars.metrics_port"];
+  repeated int32 used = 6 [(trpc.mcp.field_options).description = "这台机器上已被占的端口"];
+  string listen_error = 7 [(trpc.mcp.field_options).description = "连不上机器时只按登记的分，这里说明原因"];
+}
+
+// Deploy 和 DeployConfig 接口的请求
+message DeployReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string message = 2 [(trpc.mcp.field_options).description = "提交说明：仓库有未提交的改动时必填，发布前用它提交全部改动"];
+  bool skip_git = 3 [(trpc.mcp.field_options).description = "跳过同步代码，按当前工作区直接发。只在用户明确要求时用"];
+  repeated string checklist = 4 [(trpc.mcp.field_options).description = "前置检查：发布前已经人工做完的事，随记录留存，例如已执行某条 SQL"];
+  string requirement = 5 [(trpc.mcp.field_options).description = "可选关联的需求标识（slug）或需求 ID，空串表示不关联"];
+}
+
+// DeployRegion 接口的请求
+message DeployRegionReq {
+  string region = 1 [
+    (trpc.mcp.field_options).description = "地域编号，例如 gz",
+    (trpc.mcp.field_options).required = true
+  ];
+  string message = 2 [(trpc.mcp.field_options).description = "提交说明：仓库有未提交的改动时必填"];
+  bool skip_git = 3 [(trpc.mcp.field_options).description = "跳过同步代码。只在用户明确要求时用"];
+  repeated string checklist = 4 [(trpc.mcp.field_options).description = "前置检查"];
+}
+
+// Restart 和 Rollback 接口的请求
+message NodeReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string node = 2 [
+    (trpc.mcp.field_options).description = "节点名，例如 auth-1，get_service 的节点里有",
+    (trpc.mcp.field_options).required = true
+  ];
+  repeated string checklist = 3 [(trpc.mcp.field_options).description = "前置检查"];
+  string requirement = 4 [(trpc.mcp.field_options).description = "可选关联的需求标识（slug）或需求 ID，空串表示不关联"];
+}
+
+// 发起后的一步
+message StartedStep {
+  StepKind kind = 1 [(trpc.mcp.field_options).description = "服务的操作或同步代码"];
+  string key = 2 [(trpc.mcp.field_options).description = "服务 key；同步代码时是项目 key"];
+  string node = 3 [(trpc.mcp.field_options).description = "重启、回滚针对的节点"];
+  string commit = 4 [(trpc.mcp.field_options).description = "发起时本地 HEAD"];
+  bool dirty = 5 [(trpc.mcp.field_options).description = "有未提交改动"];
+  repeated string nodes = 6 [(trpc.mcp.field_options).description = "依次处理的节点"];
+}
+
+// 发起发布、发配置、重启、回滚或快速发布后的响应
+message StartRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string run_id = 3 [(trpc.mcp.field_options).description = "记录编号，get_run 用它"];
+  string title = 4 [(trpc.mcp.field_options).description = "标题"];
+  RunStatus status = 5 [(trpc.mcp.field_options).description = "状态"];
+  repeated StartedStep steps = 6 [(trpc.mcp.field_options).description = "要跑的步骤"];
+  string hint = 7 [(trpc.mcp.field_options).description = "下一步怎么做"];
+}
+
+// ---------- 运维：按服务 key 经运维台查接口监控、机器资源、日志、MySQL、Redis ----------
+
+// 运维关联的种类
+enum OpsKind {
+  // 未指定。
+  OPS_KIND_UNKNOWN = 0;
+  OPS_KIND_APM = 1;    // 接口监控：Prometheus 的 job
+  OPS_KIND_HOST = 2;   // 机器资源：节点所在机器的云实例
+  OPS_KIND_LOG = 3;    // 日志：CLS 主题
+  OPS_KIND_MYSQL = 4;  // MySQL 库
+  OPS_KIND_REDIS = 5;  // Redis
+}
+
+// 服务登记的一条运维关联
+message OpsLink {
+  OpsKind kind = 1 [(trpc.mcp.field_options).description = "种类"];
+  string name = 2 [(trpc.mcp.field_options).description = "同一种里的名字，有多条时查询用它选，例如机器编号 gzwg、日志主题名 auth"];
+  string target = 3 [(trpc.mcp.field_options).description = "接口监控是 job，机器资源是云实例 ID，日志是 CLS 主题 ID，MySQL 是 地址:端口，Redis 是 地址:端口"];
+  string db = 4 [(trpc.mcp.field_options).description = "MySQL 的库名，Redis 的 db 号"];
+  string secret = 5 [(trpc.mcp.field_options).description = "连接用的密钥表变量名：MySQL 是 DSN，Redis 是密码；只出键名"];
+  string note = 6 [(trpc.mcp.field_options).description = "说明"];
+}
+
+// GetOps 接口的响应。
+message GetOpsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string key = 3 [(trpc.mcp.field_options).description = "服务 key"];
+  repeated OpsLink links = 4 [(trpc.mcp.field_options).description = "运维关联"];
+  string hint = 5 [(trpc.mcp.field_options).description = "下一步怎么做"];
+}
+
+// 一个维度怎么用：values 为空表示按这个维度展开成多行，非空表示只看这些值（多个之间是或）。没列出的维度合在一起算。
+message DimSelect {
+  string name = 1 [(trpc.mcp.field_options).description = "维度名，从 get_apm_dims 取，例如 CalleeMethod、Code、instance"];
+  repeated string values = 2 [(trpc.mcp.field_options).description = "只看这些值；为空表示展开"];
+}
+
+// 接口监控看哪一组指标
+enum ApmSide {
+  // 未指定。
+  APM_SIDE_UNKNOWN = 0;
+  APM_SIDE_SERVER = 1;  // 被调：别人调本服务（trpc ServerFilter）。默认
+  APM_SIDE_CLIENT = 2;  // 主调：本服务调别人（trpc ClientFilter）
+  APM_SIDE_CUSTOM = 3;  // 自定义上报（monitor.ReportData），custom 填指标名
+}
+
+// GetApmDims 接口的请求。
+message ApmDimsReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  ApmSide side = 2 [(trpc.mcp.field_options).description = "被调、主调或自定义，默认被调"];
+  string custom = 3 [(trpc.mcp.field_options).description = "side 是自定义时的指标名，从返回的 customs 取"];
+  int32 minutes = 4 [(trpc.mcp.field_options).description = "看最近多少分钟出现过的值，默认 1440"];
+}
+
+// 一个维度和它出现过的值
+message ApmDim {
+  string name = 1 [(trpc.mcp.field_options).description = "维度名，DimSelect.name 用它"];
+  string label = 2 [(trpc.mcp.field_options).description = "中文名"];
+  repeated string values = 3 [(trpc.mcp.field_options).description = "出现过的值，最多 500 个"];
+}
+
+// GetApmDims 接口的响应。
+message ApmDimsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string job = 3 [(trpc.mcp.field_options).description = "Prometheus job"];
+  repeated string customs = 4 [(trpc.mcp.field_options).description = "这个服务有的自定义上报指标名"];
+  repeated ApmDim dims = 5 [(trpc.mcp.field_options).description = "维度"];
+}
+
+// ApmMultAnaly 接口的请求。
+message ApmMultReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  ApmSide side = 2 [(trpc.mcp.field_options).description = "被调、主调或自定义，默认被调"];
+  string custom = 3 [(trpc.mcp.field_options).description = "side 是自定义时的指标名"];
+  string start_time = 4 [(trpc.mcp.field_options).description = "开始时间 2006-01-02 15:04:05，默认结束前 1 小时"];
+  string end_time = 5 [(trpc.mcp.field_options).description = "结束时间，默认现在"];
+  int32 compare_minutes = 6 [(trpc.mcp.field_options).description = "对比时段往前挪多少分钟，默认 1440（前一天同一时段），-1 不对比"];
+  repeated DimSelect dims = 7 [(trpc.mcp.field_options).description = "维度：values 为空展开，非空过滤"];
+  bool include_ping = 8 [(trpc.mcp.field_options).description = "被调默认去掉探活的 Ping，要看就设 true"];
+}
+
+// 一个指标的当前值、对比值和变化率
+message MetricValue {
+  double now = 1 [(trpc.mcp.field_options).description = "当前时段"];
+  double pre = 2 [(trpc.mcp.field_options).description = "对比时段"];
+  double change = 3 [(trpc.mcp.field_options).description = "变化率（百分比，10 表示涨了 10%），对比值为 0 或缺失时为 0"];
+  bool no_now = 4 [(trpc.mcp.field_options).description = "当前时段没数据"];
+  bool no_pre = 5 [(trpc.mcp.field_options).description = "对比时段没数据"];
+}
+
+// 多维汇总的一行
+message ApmRow {
+  map<string, string> dims = 1 [(trpc.mcp.field_options).description = "展开的维度和它的值；合计行为空"];
+  MetricValue requests = 2 [(trpc.mcp.field_options).description = "请求数"];
+  MetricValue fails = 3 [(trpc.mcp.field_options).description = "失败数：被调、主调是状态码非 0，自定义是上报的失败"];
+  MetricValue fail_rate = 4 [(trpc.mcp.field_options).description = "失败率（百分比，2.5 表示 2.5%）"];
+  MetricValue avg_ms = 5 [(trpc.mcp.field_options).description = "平均耗时（毫秒）"];
+  MetricValue p99_ms = 6 [(trpc.mcp.field_options).description = "P99 耗时（毫秒）"];
+}
+
+// ApmMultAnaly 接口的响应。
+message ApmMultRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string job = 3 [(trpc.mcp.field_options).description = "Prometheus job"];
+  string start_time = 4 [(trpc.mcp.field_options).description = "当前时段"];
+  string end_time = 5 [(trpc.mcp.field_options).description = "当前时段的结束时间"];
+  string compare_end_time = 6 [(trpc.mcp.field_options).description = "对比时段的结束，空表示不对比"];
+  ApmRow total = 7 [(trpc.mcp.field_options).description = "合计"];
+  repeated ApmRow rows = 8 [(trpc.mcp.field_options).description = "按展开的维度分行，按请求数倒序，最多 200 行"];
+  int32 more = 9 [(trpc.mcp.field_options).description = "超出 200 行没给的行数"];
+  repeated string errors = 10 [(trpc.mcp.field_options).description = "部分指标没取到的原因"];
+}
+
+// 接口监控的趋势指标
+enum ApmMetric {
+  // 未指定。
+  APM_METRIC_UNKNOWN = 0;
+  APM_METRIC_REQUESTS = 1;      // 每个时间点的请求数
+  APM_METRIC_FAILS = 2;         // 失败数
+  APM_METRIC_FAIL_RATE = 3;     // 失败率（百分比）
+  APM_METRIC_SUCCESS_RATE = 4;  // 成功率（百分比）
+  APM_METRIC_AVG_MS = 5;        // 平均耗时（毫秒）
+  APM_METRIC_P95_MS = 6;        // P95 耗时（毫秒）
+  APM_METRIC_P99_MS = 7;        // P99 耗时（毫秒）
+}
+
+// ApmTrendAnaly 接口的请求。
+message ApmTrendReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  ApmSide side = 2 [(trpc.mcp.field_options).description = "被调、主调或自定义，默认被调"];
+  string custom = 3 [(trpc.mcp.field_options).description = "side 是自定义时的指标名"];
+  ApmMetric metric = 4 [
+    (trpc.mcp.field_options).description = "指标",
+    (trpc.mcp.field_options).required = true
+  ];
+  string start_time = 5 [(trpc.mcp.field_options).description = "开始时间，默认结束前 1 小时"];
+  string end_time = 6 [(trpc.mcp.field_options).description = "结束时间，默认现在"];
+  int32 compare_minutes = 7 [(trpc.mcp.field_options).description = "对比往前挪多少分钟，默认 1440，-1 不对比"];
+  repeated DimSelect dims = 8 [(trpc.mcp.field_options).description = "只过滤不展开：values 为空的维度不起作用"];
+  int32 gap_minutes = 9 [(trpc.mcp.field_options).description = "点的间隔，默认按时间范围定（6 小时内 1 分钟），最多 1440 个点"];
+  bool include_ping = 10 [(trpc.mcp.field_options).description = "被调默认去掉 Ping"];
+}
+
+// 趋势里的一个点
+message TrendPoint {
+  string time = 1 [(trpc.mcp.field_options).description = "时间 2006-01-02 15:04:05"];
+  double value = 2 [(trpc.mcp.field_options).description = "值"];
+  bool no_value = 3 [(trpc.mcp.field_options).description = "这个点没数据"];
+  string compare_time = 4 [(trpc.mcp.field_options).description = "对比时段对应的时间，空表示不对比"];
+  double compare_value = 5 [(trpc.mcp.field_options).description = "对比值"];
+  bool no_compare = 6 [(trpc.mcp.field_options).description = "对比时段这个点没数据"];
+}
+
+// ApmTrendAnaly 接口的响应。
+message ApmTrendRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string job = 3 [(trpc.mcp.field_options).description = "Prometheus job"];
+  int32 gap_seconds = 4 [(trpc.mcp.field_options).description = "点的间隔"];
+  repeated TrendPoint points = 5 [(trpc.mcp.field_options).description = "按时间顺序"];
+  repeated string errors = 6 [(trpc.mcp.field_options).description = "没取到的原因"];
+}
+
+// 机器和进程资源的指标
+enum HostMetric {
+  // 未指定。
+  HOST_METRIC_UNKNOWN = 0;
+  HOST_METRIC_CPU = 1;        // 机器 CPU 使用率（%）
+  HOST_METRIC_MEM = 2;        // 机器内存使用率（%）
+  HOST_METRIC_DISK = 3;       // 机器系统盘使用率（%）
+  HOST_METRIC_NET_IN = 4;     // 机器外网入带宽（Mbps）
+  HOST_METRIC_NET_OUT = 5;    // 机器外网出带宽（Mbps）
+  HOST_METRIC_LAN_IN = 6;     // 机器内网入带宽（Mbps）
+  HOST_METRIC_LAN_OUT = 7;    // 机器内网出带宽（Mbps）
+  HOST_METRIC_TCP = 8;        // 机器 TCP 连接数
+  HOST_METRIC_GOROUTINE = 9;  // 进程协程数（按节点）
+  HOST_METRIC_HEAP = 10;      // 进程 Go 堆内存（MB，按节点）
+  HOST_METRIC_FD = 11;        // 进程文件句柄数（按节点）
+  HOST_METRIC_PROC_TCP = 12;  // 进程 TCP 连接数（按节点）
+}
+
+// HostMultAnaly 接口的请求。
+message HostMultReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string start_time = 2 [(trpc.mcp.field_options).description = "开始时间，默认结束前 1 小时"];
+  string end_time = 3 [(trpc.mcp.field_options).description = "结束时间，默认现在"];
+  int32 compare_minutes = 4 [(trpc.mcp.field_options).description = "对比往前挪多少分钟，默认 1440，-1 不对比"];
+}
+
+// 一项资源指标在时段里的统计
+message HostStat {
+  HostMetric metric = 1 [(trpc.mcp.field_options).description = "指标"];
+  string unit = 2 [(trpc.mcp.field_options).description = "单位"];
+  MetricValue avg = 3 [(trpc.mcp.field_options).description = "平均"];
+  MetricValue max = 4 [(trpc.mcp.field_options).description = "峰值"];
+  double last = 5 [(trpc.mcp.field_options).description = "当前时段最后一个值"];
+  bool no_data = 6 [(trpc.mcp.field_options).description = "当前时段没数据"];
+}
+
+// 一台机器或一个进程
+message HostRow {
+  string name = 1 [(trpc.mcp.field_options).description = "机器是登记的名字（机器编号），进程是 Prometheus 的 instance（节点名）"];
+  string instance_id = 2 [(trpc.mcp.field_options).description = "机器的云实例 ID，进程为空"];
+  repeated HostStat stats = 3 [(trpc.mcp.field_options).description = "各项指标"];
+}
+
+// HostMultAnaly 接口的响应。
+message HostMultRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string start_time = 3 [(trpc.mcp.field_options).description = "当前时段的开始时间"];
+  string end_time = 4 [(trpc.mcp.field_options).description = "当前时段的结束时间"];
+  string compare_end_time = 5 [(trpc.mcp.field_options).description = "对比时段的结束，空表示不对比"];
+  repeated HostRow hosts = 6 [(trpc.mcp.field_options).description = "机器：CPU、内存、系统盘、带宽、TCP"];
+  repeated HostRow processes = 7 [(trpc.mcp.field_options).description = "进程：协程、堆内存、文件句柄、TCP；没登记接口监控时为空"];
+  repeated string errors = 8 [(trpc.mcp.field_options).description = "部分指标没取到的原因"];
+}
+
+// HostTrendAnaly 接口的请求。
+message HostTrendReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  HostMetric metric = 2 [
+    (trpc.mcp.field_options).description = "指标",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 3 [(trpc.mcp.field_options).description = "只看这台机器（机器指标）或这个节点（进程指标），空表示全部"];
+  string start_time = 4 [(trpc.mcp.field_options).description = "开始时间，默认结束前 1 小时"];
+  string end_time = 5 [(trpc.mcp.field_options).description = "结束时间，默认现在"];
+  int32 compare_minutes = 6 [(trpc.mcp.field_options).description = "对比往前挪多少分钟，默认 1440，-1 不对比"];
+  int32 gap_minutes = 7 [(trpc.mcp.field_options).description = "点的间隔，默认按时间范围定"];
+}
+
+// 一台机器或一个进程的趋势
+message HostSeries {
+  string name = 1 [(trpc.mcp.field_options).description = "机器名或节点名"];
+  string instance_id = 2 [(trpc.mcp.field_options).description = "机器的云实例 ID"];
+  repeated TrendPoint points = 3 [(trpc.mcp.field_options).description = "按时间顺序"];
+}
+
+// HostTrendAnaly 接口的响应。
+message HostTrendRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string unit = 3 [(trpc.mcp.field_options).description = "单位"];
+  int32 gap_seconds = 4 [(trpc.mcp.field_options).description = "点的间隔"];
+  repeated HostSeries series = 5 [(trpc.mcp.field_options).description = "每台机器或每个进程一条"];
+  repeated string errors = 6 [(trpc.mcp.field_options).description = "没取到的原因"];
+}
+
+// SearchLogs 接口的请求。
+message SearchLogsReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string query = 2 [(trpc.mcp.field_options).description = "CLS 检索语句（CQL），空查全部。例如 \"requestId:abc\"、\"ERROR AND GetUser\"、\"uid:123 AND NOT Ping\""];
+  string start_time = 3 [(trpc.mcp.field_options).description = "开始时间，默认结束前 1 小时，最多查 30 天"];
+  string end_time = 4 [(trpc.mcp.field_options).description = "结束时间，默认现在"];
+  int32 limit = 5 [(trpc.mcp.field_options).description = "返回几条，默认 20，最大 100"];
+  repeated string topics = 6 [(trpc.mcp.field_options).description = "只查这些主题（get_ops 里日志的 name），空查这个服务登记的全部主题"];
+  bool asc = 7 [(trpc.mcp.field_options).description = "按时间正序，追一个请求的前后顺序时用；默认倒序（新的在前）"];
+  int32 text_size = 8 [(trpc.mcp.field_options).description = "每条日志最多给多少字符，默认 1000，最大 5000"];
+}
+
+// 一条日志
+message LogRow {
+  string time = 1 [(trpc.mcp.field_options).description = "时间 2006-01-02 15:04:05.000"];
+  string topic = 2 [(trpc.mcp.field_options).description = "主题名"];
+  string host = 3 [(trpc.mcp.field_options).description = "机器"];
+  string file = 4 [(trpc.mcp.field_options).description = "文件，两个节点进同一主题时按它区分"];
+  string text = 5 [(trpc.mcp.field_options).description = "内容，JSON 日志压成一行"];
+  bool truncated = 6 [(trpc.mcp.field_options).description = "内容被截断"];
+}
+
+// 一个主题的命中数
+message LogTopicTotal {
+  string topic = 1 [(trpc.mcp.field_options).description = "主题名"];
+  int64 total = 2 [(trpc.mcp.field_options).description = "时段内命中的总条数，-1 表示没取到"];
+  string link = 3 [(trpc.mcp.field_options).description = "CLS 控制台的检索链接"];
+}
+
+// SearchLogs 接口的响应。
+message SearchLogsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated LogRow rows = 3 [(trpc.mcp.field_options).description = "日志"];
+  repeated LogTopicTotal totals = 4 [(trpc.mcp.field_options).description = "各主题命中数"];
+  repeated string errors = 5 [(trpc.mcp.field_options).description = "查失败的主题和原因"];
+}
+
+// DbQuery 接口的请求。
+message DbQueryReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 2 [(trpc.mcp.field_options).description = "用哪个 MySQL 关联（get_ops 里的 name），只有一个时可空"];
+  string database = 3 [(trpc.mcp.field_options).description = "库名，空用登记的库"];
+  string sql = 4 [
+    (trpc.mcp.field_options).description = "一条只读语句：SELECT、SHOW、DESC、EXPLAIN。SELECT 要带 LIMIT 和 WHERE，不要 SELECT *",
+    (trpc.mcp.field_options).required = true
+  ];
+  int32 limit = 5 [(trpc.mcp.field_options).description = "最多返回几行，默认 100，最大 500"];
+}
+
+// 结果的一行，和 columns 一一对应
+message DbRow {
+  repeated string values = 1 [(trpc.mcp.field_options).description = "各列的值，NULL 写成反斜杠加大写 N 两个字符，长文本截到 2000 字符"];
+}
+
+// DbQuery 接口的响应。
+message DbQueryRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string name = 3 [(trpc.mcp.field_options).description = "用的 MySQL 关联"];
+  string database = 4 [(trpc.mcp.field_options).description = "库名"];
+  string sql = 5 [(trpc.mcp.field_options).description = "执行的语句"];
+  repeated string columns = 6 [(trpc.mcp.field_options).description = "列名"];
+  repeated DbRow rows = 7 [(trpc.mcp.field_options).description = "行"];
+  bool truncated = 8 [(trpc.mcp.field_options).description = "超过 limit，后面还有"];
+  int64 elapsed_ms = 9 [(trpc.mcp.field_options).description = "耗时"];
+}
+
+// RedisQuery 接口的请求。
+message RedisQueryReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 2 [(trpc.mcp.field_options).description = "用哪个 Redis 关联（get_ops 里的 name），只有一个时可空"];
+  string db = 3 [(trpc.mcp.field_options).description = "db 号，空用登记的"];
+  repeated string args = 4 [
+    (trpc.mcp.field_options).description = "命令和参数，例如 [\"GET\",\"user:1\"]、[\"SCAN\",\"0\",\"MATCH\",\"sess:*\",\"COUNT\",\"100\"]、[\"HGETALL\",\"h\"]。只读命令，KEYS、CONFIG 不让用",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// RedisQuery 接口的响应。
+message RedisQueryRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string name = 3 [(trpc.mcp.field_options).description = "用的 Redis 关联"];
+  string db = 4 [(trpc.mcp.field_options).description = "db 号"];
+  string output = 5 [(trpc.mcp.field_options).description = "结果，格式同 redis-cli"];
+  bool truncated = 6 [(trpc.mcp.field_options).description = "结果超过 64KB 被截断"];
+  double elapsed_ms = 7 [(trpc.mcp.field_options).description = "耗时"];
+}
+
+// 云 MySQL 实例的指标（云监控 QCE/CDB），是整个实例的，同一实例上的其他库也算在里面
+enum DbMetric {
+  // 未指定。
+  DB_METRIC_UNKNOWN = 0;
+  DB_METRIC_CPU = 1;        // CPU 利用率（%）
+  DB_METRIC_MEM = 2;        // 内存利用率（%）
+  DB_METRIC_DISK = 3;       // 磁盘利用率（%）
+  DB_METRIC_QPS = 4;        // 每秒执行操作数（次/秒）
+  DB_METRIC_TPS = 5;        // 每秒执行事务数（次/秒）
+  DB_METRIC_CONN_RATE = 6;  // 连接数利用率（%）
+  DB_METRIC_CONN = 7;       // 当前打开连接数
+  DB_METRIC_SLOW = 8;       // 慢查询数（次）：趋势里每个点是这一段间隔内的次数
+}
+
+// DbMultAnaly 接口的请求。
+message DbMultReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 2 [(trpc.mcp.field_options).description = "只看这个 MySQL 关联（get_ops 里的 name），空表示全部"];
+  string start_time = 3 [(trpc.mcp.field_options).description = "开始时间，默认结束前 1 小时"];
+  string end_time = 4 [(trpc.mcp.field_options).description = "结束时间，默认现在"];
+  int32 compare_minutes = 5 [(trpc.mcp.field_options).description = "对比往前挪多少分钟，默认 1440，-1 不对比"];
+}
+
+// 一项云 MySQL 指标在时段里的统计
+message DbStat {
+  DbMetric metric = 1 [(trpc.mcp.field_options).description = "指标"];
+  string unit = 2 [(trpc.mcp.field_options).description = "单位"];
+  MetricValue avg = 3 [(trpc.mcp.field_options).description = "平均"];
+  MetricValue max = 4 [(trpc.mcp.field_options).description = "峰值"];
+  double last = 5 [(trpc.mcp.field_options).description = "当前时段最后一个值"];
+  bool no_data = 6 [(trpc.mcp.field_options).description = "当前时段没数据"];
+  MetricValue total = 7 [(trpc.mcp.field_options).description = "时段内合计，只有慢查询有"];
+}
+
+// 一个云 MySQL 实例
+message DbInstance {
+  string name = 1 [(trpc.mcp.field_options).description = "登记的名字；几个关联连到同一实例时用顿号连起来"];
+  string addr = 2 [(trpc.mcp.field_options).description = "地址:端口"];
+  string instance_id = 3 [(trpc.mcp.field_options).description = "云实例 ID（cdb-）"];
+  string instance_name = 4 [(trpc.mcp.field_options).description = "云上的实例名"];
+  repeated DbStat stats = 5 [(trpc.mcp.field_options).description = "各项指标"];
+}
+
+// DbMultAnaly 接口的响应。
+message DbMultRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string start_time = 3 [(trpc.mcp.field_options).description = "当前时段的开始时间"];
+  string end_time = 4 [(trpc.mcp.field_options).description = "当前时段的结束时间"];
+  string compare_end_time = 5 [(trpc.mcp.field_options).description = "对比时段的结束，空表示不对比"];
+  repeated DbInstance instances = 6 [(trpc.mcp.field_options).description = "每个实例一行；地址对不上云实例的不在这里，看 errors"];
+  repeated string errors = 7 [(trpc.mcp.field_options).description = "部分指标没取到、地址没对上实例的原因"];
+}
+
+// DbTrendAnaly 接口的请求。
+message DbTrendReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  DbMetric metric = 2 [
+    (trpc.mcp.field_options).description = "指标",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 3 [(trpc.mcp.field_options).description = "只看这个 MySQL 关联，空表示全部"];
+  string start_time = 4 [(trpc.mcp.field_options).description = "开始时间，默认结束前 1 小时"];
+  string end_time = 5 [(trpc.mcp.field_options).description = "结束时间，默认现在"];
+  int32 compare_minutes = 6 [(trpc.mcp.field_options).description = "对比往前挪多少分钟，默认 1440，-1 不对比"];
+  int32 gap_minutes = 7 [(trpc.mcp.field_options).description = "点的间隔，默认按时间范围定（1 天内 1 分钟），只能是 1、5、60、1440"];
+}
+
+// 一个云 MySQL 实例的趋势
+message DbSeries {
+  string name = 1 [(trpc.mcp.field_options).description = "登记的名字"];
+  string addr = 2 [(trpc.mcp.field_options).description = "地址:端口"];
+  string instance_id = 3 [(trpc.mcp.field_options).description = "云实例 ID"];
+  string instance_name = 4 [(trpc.mcp.field_options).description = "云上的实例名"];
+  repeated TrendPoint points = 5 [(trpc.mcp.field_options).description = "按时间顺序"];
+}
+
+// DbTrendAnaly 接口的响应。
+message DbTrendRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string unit = 3 [(trpc.mcp.field_options).description = "单位"];
+  int32 gap_seconds = 4 [(trpc.mcp.field_options).description = "点的间隔"];
+  repeated DbSeries series = 5 [(trpc.mcp.field_options).description = "每个实例一条"];
+  repeated string errors = 6 [(trpc.mcp.field_options).description = "没取到的原因"];
+}
+
+// 云 Redis 实例的指标（云监控 QCE/REDIS_MEM），是整个实例的，所有 db 号合在一起
+enum RedisMetric {
+  // 未指定。
+  REDIS_METRIC_UNKNOWN = 0;
+  REDIS_METRIC_CPU = 1;        // CPU 使用率（%）
+  REDIS_METRIC_MEM = 2;        // 内存使用率（%）
+  REDIS_METRIC_KEYS = 3;       // Key 总个数（一级 key）
+  REDIS_METRIC_CONN_RATE = 4;  // 连接使用率（%）
+  REDIS_METRIC_CONN = 5;       // 连接数量
+  REDIS_METRIC_READ = 6;       // 读请求（次/秒）
+  REDIS_METRIC_WRITE = 7;      // 写请求（次/秒）
+  REDIS_METRIC_SLOW = 8;       // 慢查询（次）：趋势里每个点是这一段间隔内的次数
+}
+
+// RedisMultAnaly 接口的请求。
+message RedisMultReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 2 [(trpc.mcp.field_options).description = "只看这个 Redis 关联（get_ops 里的 name），空表示全部"];
+  string start_time = 3 [(trpc.mcp.field_options).description = "开始时间，默认结束前 1 小时"];
+  string end_time = 4 [(trpc.mcp.field_options).description = "结束时间，默认现在"];
+  int32 compare_minutes = 5 [(trpc.mcp.field_options).description = "对比往前挪多少分钟，默认 1440，-1 不对比"];
+}
+
+// 一项云 Redis 指标在时段里的统计
+message RedisStat {
+  RedisMetric metric = 1 [(trpc.mcp.field_options).description = "指标"];
+  string unit = 2 [(trpc.mcp.field_options).description = "单位"];
+  MetricValue avg = 3 [(trpc.mcp.field_options).description = "平均"];
+  MetricValue max = 4 [(trpc.mcp.field_options).description = "峰值"];
+  double last = 5 [(trpc.mcp.field_options).description = "当前时段最后一个值"];
+  bool no_data = 6 [(trpc.mcp.field_options).description = "当前时段没数据"];
+  MetricValue total = 7 [(trpc.mcp.field_options).description = "时段内合计，只有慢查询有"];
+}
+
+// 一个云 Redis 实例
+message RedisInstance {
+  string name = 1 [(trpc.mcp.field_options).description = "登记的名字；几个关联连到同一实例时用顿号连起来"];
+  string addr = 2 [(trpc.mcp.field_options).description = "地址:端口"];
+  string instance_id = 3 [(trpc.mcp.field_options).description = "云实例 ID（crs-）"];
+  string instance_name = 4 [(trpc.mcp.field_options).description = "云上的实例名"];
+  repeated RedisStat stats = 5 [(trpc.mcp.field_options).description = "各项指标"];
+}
+
+// RedisMultAnaly 接口的响应。
+message RedisMultRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string start_time = 3 [(trpc.mcp.field_options).description = "当前时段的开始时间"];
+  string end_time = 4 [(trpc.mcp.field_options).description = "当前时段的结束时间"];
+  string compare_end_time = 5 [(trpc.mcp.field_options).description = "对比时段的结束，空表示不对比"];
+  repeated RedisInstance instances = 6 [(trpc.mcp.field_options).description = "每个实例一行；地址对不上云实例的不在这里，看 errors"];
+  repeated string errors = 7 [(trpc.mcp.field_options).description = "部分指标没取到、地址没对上实例的原因"];
+}
+
+// RedisTrendAnaly 接口的请求。
+message RedisTrendReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  RedisMetric metric = 2 [
+    (trpc.mcp.field_options).description = "指标",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 3 [(trpc.mcp.field_options).description = "只看这个 Redis 关联，空表示全部"];
+  string start_time = 4 [(trpc.mcp.field_options).description = "开始时间，默认结束前 1 小时"];
+  string end_time = 5 [(trpc.mcp.field_options).description = "结束时间，默认现在"];
+  int32 compare_minutes = 6 [(trpc.mcp.field_options).description = "对比往前挪多少分钟，默认 1440，-1 不对比"];
+  int32 gap_minutes = 7 [(trpc.mcp.field_options).description = "点的间隔，默认按时间范围定（1 天内 1 分钟），只能是 1、5、60、1440"];
+}
+
+// 一个云 Redis 实例的趋势
+message RedisSeries {
+  string name = 1 [(trpc.mcp.field_options).description = "登记的名字"];
+  string addr = 2 [(trpc.mcp.field_options).description = "地址:端口"];
+  string instance_id = 3 [(trpc.mcp.field_options).description = "云实例 ID"];
+  string instance_name = 4 [(trpc.mcp.field_options).description = "云上的实例名"];
+  repeated TrendPoint points = 5 [(trpc.mcp.field_options).description = "按时间顺序"];
+}
+
+// RedisTrendAnaly 接口的响应。
+message RedisTrendRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string unit = 3 [(trpc.mcp.field_options).description = "单位"];
+  int32 gap_seconds = 4 [(trpc.mcp.field_options).description = "点的间隔"];
+  repeated RedisSeries series = 5 [(trpc.mcp.field_options).description = "每个实例一条"];
+  repeated string errors = 6 [(trpc.mcp.field_options).description = "没取到的原因"];
+}
+
+// ---------- 本机启动 ----------
+
+// StartLocal 和 StopLocal 接口的响应
+message LocalRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  LocalProcess local = 3 [(trpc.mcp.field_options).description = "本机进程"];
+  string log = 4 [(trpc.mcp.field_options).description = "这次编译或进程日志的最后几行；失败时看这里"];
+  string hint = 5 [(trpc.mcp.field_options).description = "下一步怎么做"];
+}
+
+// ---------- 公司服务 ----------
+
+// 公司服务能发的一个环境
+message CompanyEnv {
+  string role = 1 [(trpc.mcp.field_options).description = "baseline 基线环境 / feature 特性环境，kuai_deploy 的 env 取这个"];
+  string name = 2 [(trpc.mcp.field_options).description = "内部平台上的环境英文名"];
+  bool available = 3 [(trpc.mcp.field_options).description = "能不能发"];
+  string reason = 4 [(trpc.mcp.field_options).description = "不能发的原因，例如环境里没有这个服务的组件"];
+}
+
+// 公司服务的仓库和环境状态。工作台只管它的分支、本机启动和快速发布，不管线上
+message CompanyStatus {
+  string key = 1 [(trpc.mcp.field_options).description = "服务 key"];
+  string title = 2 [(trpc.mcp.field_options).description = "显示名"];
+  string project_key = 3 [(trpc.mcp.field_options).description = "公司项目 key"];
+  int64 zhiyan_app_id = 4 [(trpc.mcp.field_options).description = "内部平台应用 ID"];
+  string repo_dir = 5 [(trpc.mcp.field_options).description = "仓库的绝对路径"];
+  string branch = 6 [(trpc.mcp.field_options).description = "当前分支"];
+  string head = 7 [(trpc.mcp.field_options).description = "当前提交的短哈希"];
+  string head_subject = 8 [(trpc.mcp.field_options).description = "当前提交的说明"];
+  bool dirty = 9 [(trpc.mcp.field_options).description = "已跟踪的文件有没有未提交的改动"];
+  repeated string files = 10 [(trpc.mcp.field_options).description = "已跟踪且有改动的文件，最多 10 个"];
+  int32 untracked = 11 [(trpc.mcp.field_options).description = "没跟踪的文件数；它们不算 dirty，也不拦新建分支"];
+  int32 behind_master = 12 [(trpc.mcp.field_options).description = "比 origin/master 落后几个提交，-1 表示没有 origin/master"];
+  int32 unpushed = 13 [(trpc.mcp.field_options).description = "当前分支比上游多几个没推送的提交，-1 表示没有上游"];
+  bool can_local = 14 [(trpc.mcp.field_options).description = "能不能本机启动"];
+  string local_reason = 15 [(trpc.mcp.field_options).description = "不能本机启动的原因"];
+  LocalProcess local = 16 [(trpc.mcp.field_options).description = "本机进程"];
+  repeated CompanyEnv envs = 17 [(trpc.mcp.field_options).description = "基线环境和特性环境"];
+  string running_run_id = 18 [(trpc.mcp.field_options).description = "正在跑的快速发布，没有为空"];
+  string error = 19 [(trpc.mcp.field_options).description = "读不出分支、改动时的原因"];
+}
+
+// GetCompanyStatus 接口的请求
+message GetCompanyStatusReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "公司服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  bool fetch = 2 [(trpc.mcp.field_options).description = "先 git fetch origin 再算落后 master 几个提交，要几秒"];
+}
+
+// GetCompanyStatus 接口的响应
+message GetCompanyStatusRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  CompanyStatus status = 3 [(trpc.mcp.field_options).description = "仓库和环境状态"];
+  string hint = 4 [(trpc.mcp.field_options).description = "下一步怎么做"];
+}
+
+// NewBranch 接口的请求
+message NewBranchReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "服务 key，公司服务或个人服务",
+    (trpc.mcp.field_options).required = true
+  ];
+  string story_id = 2 [(trpc.mcp.field_options).description = "公司服务的需求 ID，可不填；分支名是 feature/<YYYYMMDDhhmmss>-<需求ID>，不填就没有后半段。个人服务忽略"];
+  string branch = 3 [(trpc.mcp.field_options).description = "指定分支名，必须以 feature/ 开头；同一个需求改第二个仓库时填第一个仓库建出来的名字。给了就不再按 story_id 或 scratch 生成"];
+  string scratch = 4 [(trpc.mcp.field_options).description = "个人服务的 .scratch 目录名，可不填；填了就接在分支名后面。公司服务忽略"];
+}
+
+// NewBranch 接口的响应
+message NewBranchRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string branch = 3 [(trpc.mcp.field_options).description = "当前分支"];
+  bool created = 4 [(trpc.mcp.field_options).description = "true 是新建的，false 是同名分支已存在、切过去了"];
+  string hint = 5 [(trpc.mcp.field_options).description = "做了什么、下一步怎么做"];
+}
+
+// KuaiDeploy 接口的请求
+message KuaiDeployReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "公司服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string env = 2 [
+    (trpc.mcp.field_options).description = "baseline 基线环境 / feature 特性环境",
+    (trpc.mcp.field_options).required = true
+  ];
+  string requirement = 3 [(trpc.mcp.field_options).description = "可选关联的需求标识（slug）或需求 ID，空串表示不关联"];
+}
+
+// ---------- 登记 ----------
+
+// 登记写操作的通用响应
+message RegistryMutationRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  int64 id = 3 [(trpc.mcp.field_options).description = "写入行的 ID"];
+  string key = 4 [(trpc.mcp.field_options).description = "写入后的项目 key、服务 key 或节点名"];
+}
+
+// 登记里的一个项目
+message RegistryProject {
+  int64 id = 1 [(trpc.mcp.field_options).description = "数据库 ID"];
+  string key = 2 [(trpc.mcp.field_options).description = "项目 key。个人和公司项目相对 02_project；知识项目相对知识库根，例如 03_领域/家庭"];
+  string title = 3 [(trpc.mcp.field_options).description = "显示名"];
+  ProjectKind kind = 4 [(trpc.mcp.field_options).description = "个人、公司或知识"];
+  string note = 5 [(trpc.mcp.field_options).description = "备注"];
+  ProjectStatus status = 6 [(trpc.mcp.field_options).description = "项目状态：跟进中或归档中"];
+}
+
+// 登记里的一个节点
+message RegistryNode {
+  int64 id = 1 [(trpc.mcp.field_options).description = "数据库 ID"];
+  string service_key = 2 [(trpc.mcp.field_options).description = "所属服务 key"];
+  string name = 3 [(trpc.mcp.field_options).description = "节点名，全局唯一"];
+  string machine = 4 [(trpc.mcp.field_options).description = "机器编号，也是 SSH 别名；空表示本机"];
+  int32 port = 5 [(trpc.mcp.field_options).description = "业务端口，0 表示不检查端口"];
+  string unit = 6 [(trpc.mcp.field_options).description = "systemd 单元；Go 服务留空时用节点名，静态站留空"];
+  string dir = 7 [(trpc.mcp.field_options).description = "机器上的目录；留空时用 /home/ubuntu/apps/<节点名>"];
+  string bin = 8 [(trpc.mcp.field_options).description = "二进制名；Go 服务留空时用服务名"];
+  string probe = 9 [(trpc.mcp.field_options).description = "在节点机器执行的探活命令，空表示没有节点专用命令"];
+  repeated string deploy = 10 [(trpc.mcp.field_options).description = "节点专用的发布命令及参数；空表示用服务类型的默认命令"];
+  string note = 11 [(trpc.mcp.field_options).description = "备注"];
+  map<string, string> vars = 12 [(trpc.mcp.field_options).description = "节点变量，用于配置渲染和命令参数"];
+}
+
+// 登记里的一条运维关联
+message RegistryOps {
+  int64 id = 1 [(trpc.mcp.field_options).description = "数据库 ID"];
+  string service_key = 2 [(trpc.mcp.field_options).description = "所属服务 key"];
+  OpsKind kind = 3 [(trpc.mcp.field_options).description = "种类"];
+  string name = 4 [(trpc.mcp.field_options).description = "同类运维关联内唯一的名称"];
+  string target = 5 [(trpc.mcp.field_options).description = "关联目标：接口监控 job、云实例 ID、CLS 主题 ID，或数据库 地址:端口"];
+  string db = 6 [(trpc.mcp.field_options).description = "MySQL 库名或 Redis db 号；不用时为空"];
+  string secret = 7 [(trpc.mcp.field_options).description = "连接所用的密钥表变量名，只有键名；不用时为空"];
+  string note = 8 [(trpc.mcp.field_options).description = "备注"];
+}
+
+// 一个服务按类型登记的专属字段
+message RegistryExtension {
+  string probe = 1 [(trpc.mcp.field_options).description = "Go：探活方式；空或 ping 表示按线上配置生成 Ping 探活"];
+  string probe_url = 2 [(trpc.mcp.field_options).description = "静态站、脚本：从本机 GET 的探活地址；空表示不探测入口"];
+  string version_file = 3 [(trpc.mcp.field_options).description = "小程序：版本文件，相对服务目录"];
+  repeated string build = 4 [(trpc.mcp.field_options).description = "小程序：上传前依次执行的命令"];
+  repeated string expect = 5 [(trpc.mcp.field_options).description = "小程序：构建后必须存在的文件或目录，相对服务目录"];
+  repeated string deploy = 6 [(trpc.mcp.field_options).description = "脚本：发布命令及参数"];
+  repeated string restart = 7 [(trpc.mcp.field_options).description = "脚本：重启命令及参数"];
+  repeated string rollback = 8 [(trpc.mcp.field_options).description = "脚本：回滚命令及参数"];
+  string site = 9 [(trpc.mcp.field_options).description = "只看：对外地址"];
+  string command = 10 [(trpc.mcp.field_options).description = "只看：常用命令"];
+  string zhiyan_app = 11 [(trpc.mcp.field_options).description = "公司服务：内部平台应用英文名"];
+  int64 zhiyan_app_id = 12 [(trpc.mcp.field_options).description = "公司服务：内部平台应用 ID"];
+}
+
+// 登记里的一个服务
+message RegistryService {
+  int64 id = 1 [(trpc.mcp.field_options).description = "数据库 ID"];
+  string key = 2 [(trpc.mcp.field_options).description = "服务 key，格式 <项目 key>/<服务名>"];
+  string project_key = 3 [(trpc.mcp.field_options).description = "所属项目 key"];
+  string name = 4 [(trpc.mcp.field_options).description = "服务名，项目内唯一且不能含斜杠"];
+  string title = 5 [(trpc.mcp.field_options).description = "显示名"];
+  ServiceKind kind = 6 [(trpc.mcp.field_options).description = "服务类型"];
+  string dir = 7 [(trpc.mcp.field_options).description = "服务目录，相对 02_project"];
+  string repo = 8 [(trpc.mcp.field_options).description = "实际 git 仓库目录，相对 02_project；空表示用项目目录"];
+  string region = 9 [(trpc.mcp.field_options).description = "主地域编号；没有为空"];
+  string note = 10 [(trpc.mcp.field_options).description = "备注"];
+  repeated RegistryNode nodes = 11 [(trpc.mcp.field_options).description = "节点，按登记顺序"];
+  map<string, string> env = 12 [(trpc.mcp.field_options).description = "Go 服务发布时用的环境变量"];
+  RegistryExtension extension = 13 [(trpc.mcp.field_options).description = "按服务类型登记的专属字段"];
+  repeated RegistryOps ops = 14 [(trpc.mcp.field_options).description = "运维关联；公司服务为空"];
+}
+
+// 一个地域的整套发布顺序
+message RegistryRegionOrder {
+  string region = 1 [(trpc.mcp.field_options).description = "地域编号"];
+  repeated string keys = 2 [(trpc.mcp.field_options).description = "服务 key，顺序就是整套发布顺序"];
+}
+
+// GetRegistry 接口的请求
+message GetRegistryReq {
+  string project_key = 1 [(trpc.mcp.field_options).description = "只看这个项目和它的服务，不填看全部"];
+  string service_key = 2 [(trpc.mcp.field_options).description = "只看这个服务，填了就忽略 project_key"];
+}
+
+// GetRegistry 接口的响应
+message GetRegistryRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated RegistryProject projects = 3 [(trpc.mcp.field_options).description = "项目，按个人、公司、知识各自的登记顺序"];
+  repeated RegistryService services = 4 [(trpc.mcp.field_options).description = "服务，按项目和服务登记顺序"];
+  repeated RegistryRegionOrder region_orders = 5 [(trpc.mcp.field_options).description = "各地域的整套发布顺序；按项目或服务筛选时不返回"];
+  map<string, string> settings = 6 [(trpc.mcp.field_options).description = "全局设置：baseline_env 基线环境名、feature_env 特性环境名；筛选时不返回"];
+}
+
+// SaveProject 接口的请求
+message SaveProjectReq {
+  string old_key = 1 [(trpc.mcp.field_options).description = "修改时填原 key，新增时不填"];
+  string key = 2 [
+    (trpc.mcp.field_options).description = "项目 key，也是 02_project 下的相对目录",
+    (trpc.mcp.field_options).required = true
+  ];
+  string title = 3 [
+    (trpc.mcp.field_options).description = "显示名",
+    (trpc.mcp.field_options).required = true
+  ];
+  ProjectKind kind = 4 [
+    (trpc.mcp.field_options).description = "项目归属：个人、公司或知识。知识由目录同步，不能填 PROJECT_KIND_KNOWLEDGE",
+    (trpc.mcp.field_options).required = true
+  ];
+  string note = 5 [(trpc.mcp.field_options).description = "备注"];
+  ProjectStatus status = 6 [(trpc.mcp.field_options).description = "项目状态。新建不填为跟进中；修改不填表示不改。只能是跟进中或归档中"];
+}
+
+// 删除一个项目或服务的请求
+message DeleteKeyReq {
+  string key = 1 [
+    (trpc.mcp.field_options).description = "要删除的项目 key 或服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// SaveService 接口的请求
+message SaveServiceReq {
+  string old_key = 1 [(trpc.mcp.field_options).description = "修改、改名或换项目时填原 key，新增时不填"];
+  string project_key = 2 [
+    (trpc.mcp.field_options).description = "所属项目 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 3 [
+    (trpc.mcp.field_options).description = "服务名，项目内唯一且不能含斜杠",
+    (trpc.mcp.field_options).required = true
+  ];
+  string title = 4 [
+    (trpc.mcp.field_options).description = "显示名",
+    (trpc.mcp.field_options).required = true
+  ];
+  ServiceKind kind = 5 [
+    (trpc.mcp.field_options).description = "服务类型",
+    (trpc.mcp.field_options).required = true
+  ];
+  string dir = 6 [
+    (trpc.mcp.field_options).description = "服务目录，相对 02_project",
+    (trpc.mcp.field_options).required = true
+  ];
+  string repo = 7 [(trpc.mcp.field_options).description = "实际 git 仓库目录，相对 02_project；不填表示用项目目录"];
+  string region = 8 [(trpc.mcp.field_options).description = "主地域编号；只看服务和公司服务不填"];
+  string note = 9 [(trpc.mcp.field_options).description = "备注"];
+}
+
+// SaveNode 接口的请求
+message SaveNodeReq {
+  string service_key = 1 [
+    (trpc.mcp.field_options).description = "所属服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string old_name = 2 [(trpc.mcp.field_options).description = "修改时填原节点名，新增时不填"];
+  string name = 3 [
+    (trpc.mcp.field_options).description = "节点名，全局唯一",
+    (trpc.mcp.field_options).required = true
+  ];
+  string machine = 4 [(trpc.mcp.field_options).description = "机器编号，也是 SSH 别名；不填表示本机"];
+  int32 port = 5 [(trpc.mcp.field_options).description = "业务端口，0 表示不检查端口；Go 服务必填，用 allocate_ports 分"];
+  string unit = 6 [(trpc.mcp.field_options).description = "systemd 单元；Go 服务不填时用节点名，静态站不填"];
+  string dir = 7 [(trpc.mcp.field_options).description = "机器上的目录；不填时用 /home/ubuntu/apps/<节点名>"];
+  string bin = 8 [(trpc.mcp.field_options).description = "二进制名；Go 服务不填时用服务名"];
+  string probe = 9 [(trpc.mcp.field_options).description = "在节点机器执行的探活命令，不填表示没有节点专用命令"];
+  repeated string deploy = 10 [(trpc.mcp.field_options).description = "节点专用的发布命令及参数；不填表示用服务类型的默认命令"];
+  string note = 11 [(trpc.mcp.field_options).description = "备注"];
+}
+
+// DeleteNode 接口的请求
+message DeleteNodeReq {
+  string service_key = 1 [
+    (trpc.mcp.field_options).description = "节点所属的服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 2 [
+    (trpc.mcp.field_options).description = "要删除的节点名",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// SetNodeVar 和 DeleteNodeVar 接口的请求
+message NodeVarReq {
+  string service_key = 1 [
+    (trpc.mcp.field_options).description = "所属服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string node = 2 [
+    (trpc.mcp.field_options).description = "节点名",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 3 [
+    (trpc.mcp.field_options).description = "变量名，例如 metrics_port；配置里用 ${node_变量名} 引用",
+    (trpc.mcp.field_options).required = true
+  ];
+  string value = 4 [(trpc.mcp.field_options).description = "变量值；删除时不填"];
+}
+
+// SetServiceEnv 和 DeleteServiceEnv 接口的请求
+message ServiceEnvReq {
+  string service_key = 1 [
+    (trpc.mcp.field_options).description = "Go 服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 2 [
+    (trpc.mcp.field_options).description = "环境变量名",
+    (trpc.mcp.field_options).required = true
+  ];
+  string value = 3 [(trpc.mcp.field_options).description = "变量值；删除时不填"];
+}
+
+// SaveServiceExtension 接口的请求
+message SaveExtensionReq {
+  string service_key = 1 [
+    (trpc.mcp.field_options).description = "服务 key；按它已登记的类型保存",
+    (trpc.mcp.field_options).required = true
+  ];
+  RegistryExtension extension = 2 [(trpc.mcp.field_options).description = "整体替换的专属字段，只填这个类型用得到的；不填表示清空"];
+}
+
+// SaveOpsLink 接口的请求
+message SaveOpsReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "修改时填 get_registry 里的 ID，新增时不填"];
+  string service_key = 2 [
+    (trpc.mcp.field_options).description = "所属个人服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  OpsKind kind = 3 [
+    (trpc.mcp.field_options).description = "种类",
+    (trpc.mcp.field_options).required = true
+  ];
+  string name = 4 [
+    (trpc.mcp.field_options).description = "同类运维关联内唯一的名称，例如机器编号、日志主题名",
+    (trpc.mcp.field_options).required = true
+  ];
+  string target = 5 [
+    (trpc.mcp.field_options).description = "关联目标：接口监控 job、云实例 ID、CLS 主题 ID，或数据库 地址:端口",
+    (trpc.mcp.field_options).required = true
+  ];
+  string db = 6 [(trpc.mcp.field_options).description = "MySQL 库名或 Redis db 号；不用时不填"];
+  string secret = 7 [(trpc.mcp.field_options).description = "连接所用的密钥表变量名，只填键名：MySQL 是 DSN，Redis 是密码；不用时不填"];
+  string note = 8 [(trpc.mcp.field_options).description = "备注"];
+}
+
+// DeleteOpsLink 接口的请求
+message DeleteOpsReq {
+  string service_key = 1 [
+    (trpc.mcp.field_options).description = "运维关联所属的服务 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  int64 id = 2 [
+    (trpc.mcp.field_options).description = "要删除的运维关联 ID，从 get_registry 取",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// SetProjectOrder 接口的请求
+message SetProjectOrderReq {
+  ProjectKind kind = 1 [
+    (trpc.mcp.field_options).description = "调整哪一类项目",
+    (trpc.mcp.field_options).required = true
+  ];
+  repeated string keys = 2 [
+    (trpc.mcp.field_options).description = "这一类的全部项目 key，按新顺序",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// SetServiceOrder 接口的请求
+message SetServiceOrderReq {
+  string project_key = 1 [
+    (trpc.mcp.field_options).description = "项目 key",
+    (trpc.mcp.field_options).required = true
+  ];
+  repeated string keys = 2 [
+    (trpc.mcp.field_options).description = "项目内全部服务 key，按新顺序",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// SetRegionOrder 接口的请求
+message SetRegionOrderReq {
+  string region = 1 [
+    (trpc.mcp.field_options).description = "地域编号",
+    (trpc.mcp.field_options).required = true
+  ];
+  repeated string keys = 2 [(trpc.mcp.field_options).description = "按发布先后排列的服务 key；不填表示清空该地域顺序"];
+}
+
+// SetSetting 接口的请求
+message SetSettingReq {
+  string name = 1 [
+    (trpc.mcp.field_options).description = "只允许 baseline_env 或 feature_env",
+    (trpc.mcp.field_options).required = true
+  ];
+  string value = 2 [
+    (trpc.mcp.field_options).description = "内部平台环境英文名",
+    (trpc.mcp.field_options).required = true
+  ];
+}
+
+// ExportCatalog 接口的响应
+message ExportCatalogRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string sql = 3 [(trpc.mcp.field_options).description = "完整清单 SQL，不含密钥表，可直接导入空清单库"];
+}
+
+// ---------- 经验 ----------
+
+// 一条编码经验
+message Experience {
+  int64 id = 1 [(trpc.mcp.field_options).description = "经验 ID"];
+  string project_key = 2 [(trpc.mcp.field_options).description = "归属项目 key；空串表示跨项目的公共经验；unassigned 表示还没定归属"];
+  string project_title = 3 [(trpc.mcp.field_options).description = "归属项目显示名；公共经验为「公共」"];
+  ExperienceType type = 4 [(trpc.mcp.field_options).description = "经验类型"];
+  ExperienceStatus status = 5 [(trpc.mcp.field_options).description = "状态；MCP 查询返回的恒为 EXPERIENCE_STATUS_CONFIRMED"];
+  repeated string tags = 6 [(trpc.mcp.field_options).description = "检索标签：现象词、函数名、枚举名或原因码"];
+  string when = 7 [(trpc.mcp.field_options).description = "适用场景与不适用边界"];
+  string what = 8 [(trpc.mcp.field_options).description = "机制与事实"];
+  string why = 9 [(trpc.mcp.field_options).description = "隐藏因果"];
+  string default_action = 10 [(trpc.mcp.field_options).description = "不知道本条时容易做错的默认动作"];
+  string correct_action = 11 [(trpc.mcp.field_options).description = "应该采取的正确动作"];
+  string verification = 12 [(trpc.mcp.field_options).description = "存活确认与首查锚点"];
+  string cursor_id = 13 [(trpc.mcp.field_options).description = "来源 Cursor 对话 id；手动新增为空"];
+  string conversation_title = 14 [(trpc.mcp.field_options).description = "来源对话标题；没有为空"];
+  repeated int64 conflict_ids = 15 [(trpc.mcp.field_options).description = "冲突状态时撞上的已确认经验 ID"];
+  string conflict_reason = 16 [(trpc.mcp.field_options).description = "冲突状态时的一句话原因"];
+  string checked_at = 17 [(trpc.mcp.field_options).description = "最近一次通过冲突检查的时间，RFC3339；未检查为空"];
+  string created_at = 18 [(trpc.mcp.field_options).description = "创建时间，RFC3339"];
+  string updated_at = 19 [(trpc.mcp.field_options).description = "最后修改时间，RFC3339"];
+  int64 requirement_id = 20 [(trpc.mcp.field_options).description = "关联需求 ID；无关联为 0"];
+  string requirement_slug = 21 [(trpc.mcp.field_options).description = "关联需求标识；无关联为空"];
+  string requirement_title = 22 [(trpc.mcp.field_options).description = "关联需求标题；无关联为空"];
+}
+
+// ListExperiences 接口的请求
+message ListExperiencesReq {
+  string project_key = 1 [(trpc.mcp.field_options).description = "项目 key（从 list_projects 或 get_service 取），默认同时返回该项目和公共经验；填 public 只看公共经验；不填返回全部已确认经验"];
+  bool exclude_public = 2 [(trpc.mcp.field_options).description = "project_key 填了具体项目时，设为 true 则不带公共经验"];
+  ExperienceType type = 3 [(trpc.mcp.field_options).description = "只看这一种经验类型，不填看全部"];
+  repeated string tags = 4 [(trpc.mcp.field_options).description = "按标签过滤，命中任一标签即返回"];
+  string query = 5 [(trpc.mcp.field_options).description = "按关键词子串搜场景、机制、因果、正确动作和标签"];
+  int32 limit = 6 [(trpc.mcp.field_options).description = "最多返回几条，默认 20，最大 100"];
+  bool public_only = 7 [(trpc.mcp.field_options).description = "设为 true 时只看跨项目的公共经验，忽略 project_key"];
+  int64 requirement_id = 8 [(trpc.mcp.field_options).description = "可选按需求 ID 过滤（包含直接挂在该需求下的项目经验，以及该需求关联对话沉淀的公共经验）"];
+}
+
+// ListExperiences 接口的响应
+message ListExperiencesRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated Experience experiences = 3 [(trpc.mcp.field_options).description = "已确认的有效经验，项目专属排在公共前面"];
+  string hint = 4 [(trpc.mcp.field_options).description = "阅读和使用提示"];
+}
+
+// ---------- 需求 ----------
+
+// 需求下的一个可读文档文件
+message RequirementDoc {
+  string rel_path = 1 [(trpc.mcp.field_options).description = "相对对应 .scratch/<slug> 目录的路径，例如 spec.md、issues/01-db.md"];
+  string repo_label = 2 [(trpc.mcp.field_options).description = "所在目录标识：项目根为空，服务子仓为服务名"];
+  string abs_path = 3 [(trpc.mcp.field_options).description = "本机文件绝对路径"];
+  string kind = 4 [(trpc.mcp.field_options).description = "文件类型：markdown、html、sql、text"];
+  int64 size = 5 [(trpc.mcp.field_options).description = "文件字节数"];
+  string updated_at = 6 [(trpc.mcp.field_options).description = "文件修改时间，RFC3339"];
+}
+
+// 跨项目同名需求的简要引用
+message RelatedRequirement {
+  int64 id = 1 [(trpc.mcp.field_options).description = "对方需求 ID"];
+  string project_key = 2 [(trpc.mcp.field_options).description = "对方项目 key"];
+  string project_title = 3 [(trpc.mcp.field_options).description = "对方项目显示名"];
+  string slug = 4 [(trpc.mcp.field_options).description = "需求标识"];
+  string title = 5 [(trpc.mcp.field_options).description = "需求标题"];
+  RequirementStatus status = 6 [(trpc.mcp.field_options).description = "对方需求状态"];
+}
+
+// 一条需求的摘要
+message RequirementBrief {
+  int64 id = 1 [(trpc.mcp.field_options).description = "需求 ID"];
+  string project_key = 2 [(trpc.mcp.field_options).description = "所属项目 key"];
+  string project_title = 3 [(trpc.mcp.field_options).description = "所属项目显示名"];
+  ProjectKind project_kind = 4 [(trpc.mcp.field_options).description = "个人或公司项目"];
+  string slug = 5 [(trpc.mcp.field_options).description = "项目内需求标识，例如 20261117_需求卡片"];
+  string title = 6 [(trpc.mcp.field_options).description = "显示标题"];
+  string summary = 7 [(trpc.mcp.field_options).description = "简要说明"];
+  RequirementStatus status = 8 [(trpc.mcp.field_options).description = "状态"];
+  repeated string scratch_dirs = 9 [(trpc.mcp.field_options).description = "本机存在的 .scratch/<slug> 目录绝对路径"];
+  int32 doc_count = 10 [(trpc.mcp.field_options).description = "可读设计与结论文档数"];
+  int32 conversation_count = 11 [(trpc.mcp.field_options).description = "关联对话条数"];
+  int32 experience_count = 12 [(trpc.mcp.field_options).description = "关联已确认经验条数（含关联对话沉淀的公共经验）"];
+  int32 pending_experience_count = 13 [(trpc.mcp.field_options).description = "关联待确认或冲突经验条数"];
+  int32 run_count = 14 [(trpc.mcp.field_options).description = "关联操作记录条数"];
+  string last_active_at = 15 [(trpc.mcp.field_options).description = "最近活跃时间，RFC3339"];
+  repeated RelatedRequirement related_projects = 16 [(trpc.mcp.field_options).description = "其他项目下相同 slug 的关联需求"];
+}
+
+// ListRequirements 接口的请求（MCP 只读工具）
+message ListRequirementsReq {
+  string project_key = 1 [(trpc.mcp.field_options).description = "项目 key，不填看全部项目"];
+  RequirementStatus status = 2 [(trpc.mcp.field_options).description = "按状态筛；不填默认返回进行中和已完成（不含已忽略）"];
+  string query = 3 [(trpc.mcp.field_options).description = "按关键词子串匹配标识、标题和说明"];
+  int32 limit = 4 [(trpc.mcp.field_options).description = "最多返回几条，默认 30，最大 200"];
+  bool include_ignored = 5 [(trpc.mcp.field_options).description = "status 未指定时，设为 true 一并返回已忽略的需求"];
+}
+
+// ListRequirements 接口的响应
+message ListRequirementsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated RequirementBrief requirements = 3 [(trpc.mcp.field_options).description = "按最近活跃时间倒序"];
+  string hint = 4 [(trpc.mcp.field_options).description = "下一步怎么做"];
+}
+
+// GetRequirement 和 GetPageRequirement 接口的请求：传 id，或传 project_key + slug
+message GetRequirementReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "需求 ID；填了优先按 id 查"];
+  string project_key = 2 [(trpc.mcp.field_options).description = "项目 key；没传 id 时与 slug 配合定位"];
+  string slug = 3 [(trpc.mcp.field_options).description = "项目内需求标识，例如 20261117_需求卡片"];
+}
+
+// GetRequirement 接口的响应（MCP 只读工具，经验仅含已确认）
+message GetRequirementRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  RequirementBrief requirement = 3 [(trpc.mcp.field_options).description = "需求摘要与跨项目关联"];
+  repeated RequirementDoc docs = 4 [(trpc.mcp.field_options).description = ".scratch 下的可读设计与测试结论文档"];
+  repeated ConversationItem conversations = 5 [(trpc.mcp.field_options).description = "关联对话，按更新时间倒序"];
+  repeated Experience experiences = 6 [(trpc.mcp.field_options).description = "已确认的关联经验（含关联对话产出的公共经验）"];
+  repeated Run runs = 7 [(trpc.mcp.field_options).description = "关联发布与操作记录（含前置检查 checklist），按时间倒序"];
+  repeated BranchRecord branches = 8 [(trpc.mcp.field_options).description = "关联分支记录"];
+  string hint = 9 [(trpc.mcp.field_options).description = "阅读与复用提示"];
+}
+
+
+// ---------- Workbench：页面和 MCP 共用 ----------
+
+// 工作台：先用 list_projects 或 search_service 找到服务，再用服务 key 查看和操作。
+// 个人服务管发布、配置和运维；公司服务只管分支、本机启动和快速发布。
+service Workbench {
+
+  /*** 找服务 ***/
+
+  rpc ListProjects(ListProjectsReq) returns (ListProjectsRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "list_projects"
+      description: "列出项目和每个服务的一行摘要。不填 kind 返回个人、公司和知识。不填状态时只返回跟进中。要看归档中传 PROJECT_STATUS_ARCHIVED，要看全部传 PROJECT_STATUS_ALL。想看有哪些服务时用；知道名字的一部分直接用 search_service。error 非空的服务不能发布。下一步用 key 调 get_service"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SearchService(SearchServiceReq) returns (SearchServiceRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "search_service"
+      description: "按名字、项目、节点、机器等关键词的一部分找服务，返回一行摘要。查看或操作服务前先用它拿 key。result 为 SEARCH_RESULT_UNIQUE 直接用 key，MULTIPLE 列给用户选、不要自己挑，NOT_FOUND 换个词。下一步调 get_service"
+      primitive_type: TOOL
+    };
+  };
+
+  /*** 看一个服务 ***/
+
+  rpc GetService(KeyReq) returns (GetServiceRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "get_service"
+      description: "服务的登记和能做的操作：生效后的登记、节点、能做的操作、本机进程、正在跑的操作，不连机器。查看或操作服务前先调它。can_* 为真才能调对应写操作；公司服务只支持 get_company_status、start_local、stop_local、new_branch、kuai_deploy 和操作记录；running_run_id 非空用 get_run 看。下一步：个人服务用 get_status、list_configs、list_runs；公司服务用 get_company_status"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc GetStatus(KeyReq) returns (GetStatusRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "get_status"
+      description: "查个人服务的线上状态：各节点 systemd、端口、探活、线上版本，以及待发布提交。连机器，要几秒。发布、重启、回滚前看它。healthy 为假的节点看 error、active、listen、probe；inconsistent 为真表示各节点版本不同；pending 是这次发布会带上的提交。下一步：deploy、restart、rollback，或 get_ops 查原因"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc GetCompanyStatus(GetCompanyStatusReq) returns (GetCompanyStatusRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "get_company_status"
+      description: "查公司服务的分支、未提交改动、落后 master、未推送提交、本机进程，以及基线和特性环境能不能快速发布。拉分支、本机启动、快速发布前看它。envs 里 available 为假看 reason。下一步：new_branch、start_local、kuai_deploy"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc ListConfigs(KeyReq) returns (ListConfigsRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "list_configs"
+      description: "列出个人服务要发上去的线上配置文件。读改线上配置前先用它拿 path；missing 为真表示配置目录不存在。下一步用 path 调 get_config"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc GetConfig(ConfigReq) returns (ConfigBody) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "get_config"
+      description: "读一份线上配置原文，${变量} 不替换，不含密钥表的值。yaml_error 非空表示不是合法 YAML，内容照样返回。下一步：改好全文后调 save_config"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc ListRuns(ListRunsReq) returns (ListRunsRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "list_runs"
+      description: "列操作记录，按时间倒序，不含输出；给 key 只看这个服务。查最近做过什么、上次结果时用。下一步用 id 调 get_run"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc GetRun(GetRunReq) returns (RunLogRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "get_run"
+      description: "看一条操作记录的步骤、节点结果和输出；wait_seconds 大于 0 时等它跑完，最多 300 秒，超时返回当时状态。发起写操作后用它等结果。仍是 RUN_STATUS_RUNNING 就再调；next_offset 接着读新输出；失败看 log 末尾和失败的那一步"
+      primitive_type: TOOL
+    };
+  };
+
+  /*** 改本机 ***/
+
+  rpc SaveConfig(SaveConfigReq) returns (ConfigBody) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "save_config"
+      description: "把线上配置全文写回仓库，必须是合法 YAML；注释和 ${变量} 原样保留，不填密钥值。先用 get_config 读原文。下一步：发到节点用 deploy_config。只改本机已有文件，不提交、不发节点，不改线上"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc StartLocal(KeyReq) returns (LocalRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "start_local"
+      description: "用本机配置编译并启动后台服务，要 can_local 为真。在跑就先停再起，等进程起来或失败才返回，可能要几十秒。失败看 log。端口听上后，若本机 db_gateway.t_gw_service 的 f_targets 含有这个端口，把 /api/{f_service} 分流到本机网关，f_ws_targets 非空再加 /ws/{f_service}，结果在 local.split。不改线上，也不改小程序源码"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc StopLocal(KeyReq) returns (LocalRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "stop_local"
+      description: "停掉本机进程，没在跑也算成功。进程停掉后摘掉这个服务的本机分流。不改线上"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc NewBranch(NewBranchReq) returns (NewBranchRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "new_branch"
+      description: "从最新 origin/master 拉分支并推送：公司服务是需求分支，可带需求 ID；个人服务是功能分支，可带 .scratch 目录名。开始做需求前用。同一需求的第二个仓库传第一个仓库的 branch。有未提交改动会拒绝；同名分支已存在就切过去。改本机仓库并推送，不改线上"
+      primitive_type: TOOL
+    };
+  };
+
+  /*** 改线上 ***/
+
+  rpc Deploy(DeployReq) returns (StartRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "deploy"
+      description: "发布个人服务：先同步代码（提交、合进 master、推送）；Go 服务编译后逐个节点换上并探活，不通就换回；小程序构建后上传开发版，版本号修订位加 1。先看 get_service 的 can_deploy 和 get_status 的待发布提交；有未提交改动必须给 message。下一步用 get_run 带 wait_seconds 等结果。会改线上并推送代码，先得到用户同意"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DeployConfig(DeployReq) returns (StartRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "deploy_config"
+      description: "只发配置：同步代码后逐个节点换线上配置并重启，不换版本，探活不通就换回。要 can_config 为真；${变量} 用密钥表替换，缺变量在第一个节点前失败。下一步用 get_run 带 wait_seconds 等结果。会改线上，先得到用户同意"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DeployRegion(DeployRegionReq) returns (StartRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "deploy_region"
+      description: "按登记的顺序整套发布一个地域，前一个失败就停；先给涉及的项目同步代码。下一步用 get_run 带 wait_seconds 等结果。会改线上，先得到用户同意"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc Restart(NodeReq) returns (StartRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "restart"
+      description: "重启个人服务的一个节点并探活，不换版本。要 can_restart 为真。下一步用 get_run 带 wait_seconds 等结果。会短暂中断节点，先得到用户同意"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc Rollback(NodeReq) returns (StartRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "rollback"
+      description: "把个人服务的一个节点和上一版互换（二进制和配置一起），再探活；再回滚一次就换回来。要 can_rollback 为真，且 get_status 里该节点 has_prev 为真。下一步用 get_run 带 wait_seconds 等结果。会改线上，先得到用户同意"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc KuaiDeploy(KuaiDeployReq) returns (StartRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "kuai_deploy"
+      description: "公司服务快速发布：用 kuai deploy 把本机编好的版本换进基线或特性环境并重启，没提交的代码也会发出去。先看 get_company_status 里该环境 available 为真。下一步用 get_run 带 wait_seconds 等结果，要几分钟。会改公司测试环境，先得到用户同意"
+      primitive_type: TOOL
+    };
+  };
+
+  /*** 排查个人服务：经运维台在内网执行，全部只读 ***/
+
+  rpc GetOps(KeyReq) returns (GetOpsRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "get_ops"
+      description: "看个人服务登记的运维关联：接口监控、机器、日志、MySQL、Redis。排查线上问题先调它，没登记的种类查不了；同种有多条时查询工具的 name 取这里的。下一步：接口用 get_apm_dims、apm_mult_analy，资源用 host_mult_analy，日志用 search_logs，库用 db_*、redis_*"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc GetApmDims(ApmDimsReq) returns (ApmDimsRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "get_apm_dims"
+      description: "看接口监控的维度、出现过的值和自定义上报指标。拼 apm_mult_analy、apm_trend_analy 的 dims 前先看。常用被调维度：CalleeMethod、CallerService、CallerMethod、RemoteAddr、Code、instance"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc ApmMultAnaly(ApmMultReq) returns (ApmMultRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "apm_mult_analy"
+      description: "接口监控多维汇总：请求数、失败数、失败率、平均耗时、P99，各带对比时段的值和变化率。dims 的 values 为空则按该维度展开，非空则过滤，未列出的合并。失败指状态码非 0，比率已是百分比。查告警先用它定位接口和状态码。下一步：apm_trend_analy 看时间线，search_logs 查请求"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc ApmTrendAnaly(ApmTrendReq) returns (ApmTrendRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "apm_trend_analy"
+      description: "接口监控一个指标的时间序列，每点带对比值；dims 只过滤不展开。定位到接口后用它看问题何时开始、是否恢复"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc HostMultAnaly(HostMultReq) returns (HostMultRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "host_mult_analy"
+      description: "资源汇总：节点所在机器的 CPU、内存、磁盘、带宽、TCP，以及节点进程的协程、堆内存、句柄、TCP，给出平均、峰值、最后值和对比。机器指标是整台机器的。下一步用 host_trend_analy 看时间线"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc HostTrendAnaly(HostTrendReq) returns (HostTrendRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "host_trend_analy"
+      description: "一项机器或进程指标的时间序列，每台机器或每个节点一条，每点带对比值"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SearchLogs(SearchLogsReq) returns (SearchLogsRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "search_logs"
+      description: "在个人服务登记的日志主题里一起搜 CLS 日志，按时间合并。CQL 语法：AND、OR、NOT 连关键词，字段:值 精确匹配。优先 requestId 或 traceId，再 用户 ID 加接口名，再 接口名 AND ERROR；先用短时段缩小。追一个请求的先后顺序用 asc"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DbQuery(DbQueryReq) returns (DbQueryRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "db_query"
+      description: "在登记的 MySQL 上执行一条只读语句，只读事务，超过 20 秒被掐。先 SHOW TABLES、DESC 看结构；SELECT 带 WHERE 和 LIMIT，不要 SELECT *，统计在 SQL 里算完"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc RedisQuery(RedisQueryReq) returns (RedisQueryRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "redis_query"
+      description: "在登记的 Redis 上执行一条只读命令。先 TYPE 看类型再用对应命令读；找 key 用 SCAN 带 MATCH 和 COUNT，不能用 KEYS；写命令和 CONFIG、ACL 会被拒"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DbMultAnaly(DbMultReq) returns (DbMultRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "db_mult_analy"
+      description: "云 MySQL 实例的 CPU、内存、磁盘、QPS、TPS、连接、慢查询，给出平均、峰值、最后值和对比，慢查询另给合计。指标是整个实例的；地址对不上实例的写在 errors。下一步：db_trend_analy 看时间线，db_query 查数据"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DbTrendAnaly(DbTrendReq) returns (DbTrendRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "db_trend_analy"
+      description: "云 MySQL 一项实例指标的时间序列，每个实例一条，每点带对比值"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc RedisMultAnaly(RedisMultReq) returns (RedisMultRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "redis_mult_analy"
+      description: "云 Redis 实例的 CPU、内存、连接、Key 数、读写请求、慢查询，给出平均、峰值、最后值和对比，慢查询另给合计。指标是整个实例的；地址对不上实例的写在 errors。下一步：redis_trend_analy 看时间线，redis_query 查 key"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc RedisTrendAnaly(RedisTrendReq) returns (RedisTrendRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "redis_trend_analy"
+      description: "云 Redis 一项实例指标的时间序列，每个实例一条，每点带对比值"
+      primitive_type: TOOL
+    };
+  };
+
+  /*** 登记 ***/
+
+  rpc GetRegistry(GetRegistryReq) returns (GetRegistryRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "get_registry"
+      description: "读登记原值和行 ID，不含密钥表的值；不筛选时还有整套发布顺序和全局设置。只在改登记前取原值用；看服务、发操作用 get_service。下一步用 save_ 系列工具修改"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc AllocatePorts(AllocatePortsReq) returns (PortPlan) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "allocate_ports"
+      description: "给一台机器上的新节点建议端口，避开登记的和正在监听的。ports 填进 save_node，metrics_ports 用 set_node_var 写成 metrics_port；listen_error 非空表示没连上机器。只是建议，不占用"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SaveProject(SaveProjectReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "save_project"
+      description: "新增或修改项目，old_key 不填是新增。下一步用 save_service 加服务。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DeleteProject(DeleteKeyReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "delete_project"
+      description: "删除空项目，还有服务时拒绝。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SaveService(SaveServiceReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "save_service"
+      description: "新增或修改服务，old_key 不填是新增，填了可改名或换项目。改前用 get_registry 取原值。下一步：节点 save_node，发布环境变量 set_service_env，专属字段 save_service_extension，运维关联 save_ops_link。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DeleteService(DeleteKeyReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "delete_service"
+      description: "删除服务和它的服务信息，操作记录保留。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SaveNode(SaveNodeReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "save_node"
+      description: "新增或修改节点，old_name 不填是新增；同机器端口和目录不能冲突，Go 服务端口先用 allocate_ports 分。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DeleteNode(DeleteNodeReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "delete_node"
+      description: "删除节点和它的节点变量，不动机器上的文件。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SetNodeVar(NodeVarReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "set_node_var"
+      description: "新增或修改节点变量，线上配置里用 ${node_变量名} 引用。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DeleteNodeVar(NodeVarReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "delete_node_var"
+      description: "删除节点变量。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SetServiceEnv(ServiceEnvReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "set_service_env"
+      description: "新增或修改 Go 服务的发布环境变量。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DeleteServiceEnv(ServiceEnvReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "delete_service_env"
+      description: "删除 Go 服务的发布环境变量。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SaveServiceExtension(SaveExtensionReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "save_service_extension"
+      description: "按服务已登记的类型整体替换专属字段，没给的会被清空，改前用 get_registry 取原值。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SaveOpsLink(SaveOpsReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "save_ops_link"
+      description: "新增或修改个人服务的运维关联，id 不填是新增，secret 只填键名。下一步用 get_ops 确认。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc DeleteOpsLink(DeleteOpsReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "delete_ops_link"
+      description: "删除个人服务的运维关联。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SetProjectOrder(SetProjectOrderReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "set_project_order"
+      description: "保存一类项目的顺序，keys 要包含这一类全部项目。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SetServiceOrder(SetServiceOrderReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "set_service_order"
+      description: "保存项目内服务的顺序，keys 要包含项目内全部服务。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SetRegionOrder(SetRegionOrderReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "set_region_order"
+      description: "保存地域的整套发布顺序，keys 为空表示不能整套发布。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc SetSetting(SetSettingReq) returns (RegistryMutationRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "set_setting"
+      description: "保存基线环境名或特性环境名，快速发布按它找环境。改登记，写完立即重载清单"
+      primitive_type: TOOL
+    };
+  };
+
+  rpc ExportCatalog(Empty) returns (ExportCatalogRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "export_catalog"
+      description: "导出完整清单 SQL，不含密钥表，可导入空清单库。备份或迁移清单时用"
+      primitive_type: TOOL
+    };
+  };
+
+  /*** 经验 ***/
+
+  rpc ListExperiences(ListExperiencesReq) returns (ListExperiencesRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "list_experiences"
+      description: "查已确认的有效编码经验（隐藏约束、跨服务数据流、内部术语与位置指引）。改代码或排障前按 project_key 查，默认同时带上公共经验；待确认、已忽略和冲突中的不会返回。逐条对照 when 的适用与不适用边界后再采用 correct_action"
+      primitive_type: TOOL
+    };
+  };
+
+  /*** 需求 ***/
+
+  // 按项目、状态或关键词查需求摘要列表，按最近活跃时间倒序返回。
+  rpc ListRequirements(ListRequirementsReq) returns (ListRequirementsRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "list_requirements"
+      description: "列出项目的需求摘要（含 .scratch 目录路径、文档/对话/经验/发布计数及跨项目同名关联），按最近活跃时间倒序。对齐需求、查找历史同类设计或关联发布前按 project_key 或 query 查询；默认不含已忽略需求"
+      primitive_type: TOOL
+    };
+  };
+
+  // 按需求 ID 或 project_key + slug 查询单条需求的整包上下文。
+  rpc GetRequirement(GetRequirementReq) returns (GetRequirementRsp) {
+    option (trpc.mcp.mcp_rule) = {
+      name: "get_requirement"
+      description: "查询单条需求的整包上下文：可读设计与测试结论文档路径、关联对话摘要、已确认有效经验（含关联对话沉淀的公共经验）、历次发布与前置检查 checklist、关联分支及跨项目同名需求。传 id 优先按 ID 查，否则传 project_key + slug 定位；不会返回待确认、已忽略或冲突中的未生效经验"
+      primitive_type: TOOL
+    };
+  };
+}
+
+// ---------- Page：只给页面，不是 MCP 工具 ----------
+
+// 总览里的一个项目
+message Project {
+  string key = 1 [(trpc.mcp.field_options).description = "项目 key"];
+  string title = 2 [(trpc.mcp.field_options).description = "显示名"];
+  string summary = 3 [(trpc.mcp.field_options).description = "一行说明，取项目目录 AGENTS.md 里本目录做什么的那句"];
+  string dir = 4 [(trpc.mcp.field_options).description = "项目目录的绝对路径"];
+  bool multi_repo = 5 [(trpc.mcp.field_options).description = "服务各自是独立 git 仓库，不能对项目目录做 git 提交"];
+  repeated Service services = 6 [(trpc.mcp.field_options).description = "项目里的服务"];
+  ProjectStatus status = 7 [(trpc.mcp.field_options).description = "项目状态：跟进中或归档中"];
+}
+
+// 地域
+message Region {
+  string id = 1 [(trpc.mcp.field_options).description = "地域编号，例如 gz"];
+  string name = 2 [(trpc.mcp.field_options).description = "地域名"];
+  repeated string order = 3 [(trpc.mcp.field_options).description = "整套发布的顺序，元素是服务 key；空表示不能整套发布"];
+}
+
+// 机器
+message Machine {
+  string id = 1 [(trpc.mcp.field_options).description = "机器编号，也是 ssh 别名"];
+  string region = 2 [(trpc.mcp.field_options).description = "所在地域"];
+  string note = 3 [(trpc.mcp.field_options).description = "说明"];
+}
+
+// GetOverview 接口的响应
+message OverviewRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated Project projects = 3 [(trpc.mcp.field_options).description = "个人项目和它们的服务"];
+  repeated Region regions = 4 [(trpc.mcp.field_options).description = "地域"];
+  repeated Machine machines = 5 [(trpc.mcp.field_options).description = "机器"];
+  map<string, Run> last_deploy = 6 [(trpc.mcp.field_options).description = "每个服务最近一次发布，键是服务 key"];
+  string running_run_id = 7 [(trpc.mcp.field_options).description = "正在跑的操作，没有为空"];
+}
+
+// ListStatus 接口的响应
+message ListStatusRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated ServiceStatus services = 3 [(trpc.mcp.field_options).description = "全部个人服务的线上状态"];
+}
+
+// ListCompany 接口的请求
+message ListCompanyReq {
+  bool fetch = 1 [(trpc.mcp.field_options).description = "先 git fetch origin 再算落后几个提交"];
+}
+
+// ListCompany 接口的响应
+message ListCompanyRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated CompanyStatus services = 3 [(trpc.mcp.field_options).description = "公司服务，按项目和服务登记顺序"];
+  string hint = 4 [(trpc.mcp.field_options).description = "没有公司服务或全局设置没配特性环境时的提示"];
+}
+
+// ReadRunLog 接口的请求
+message ReadRunLogReq {
+  string id = 1 [(trpc.mcp.field_options).description = "记录编号"];
+  int64 offset = 2 [(trpc.mcp.field_options).description = "从这里读到末尾"];
+}
+
+// GetGitState 和 GitCommit 用的项目
+message ProjectReq {
+  string project_key = 1 [(trpc.mcp.field_options).description = "项目 key"];
+}
+
+// 仓库中一个有改动的文件
+message GitFile {
+  string status = 1 [(trpc.mcp.field_options).description = "porcelain 的两位状态，例如空格M、??"];
+  string path = 2 [(trpc.mcp.field_options).description = "路径"];
+}
+
+// GetGitState 接口返回的仓库状态
+message GitState {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string branch = 3 [(trpc.mcp.field_options).description = "当前分支"];
+  string upstream = 4 [(trpc.mcp.field_options).description = "上游，空表示没设"];
+  int32 ahead = 5 [(trpc.mcp.field_options).description = "本地比上游多几个提交，-1 表示没有上游"];
+  string head = 6 [(trpc.mcp.field_options).description = "HEAD 短哈希"];
+  string subject = 7 [(trpc.mcp.field_options).description = "HEAD 的提交说明"];
+  repeated GitFile files = 8 [(trpc.mcp.field_options).description = "有改动的文件"];
+}
+
+// GitCommit 接口的请求
+message GitCommitReq {
+  string project_key = 1 [(trpc.mcp.field_options).description = "项目 key"];
+  string message = 2 [(trpc.mcp.field_options).description = "提交说明"];
+  bool push = 3 [(trpc.mcp.field_options).description = "同时推送"];
+}
+
+// GitCommit 接口的响应
+message GitCommitRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  bool committed = 3 [(trpc.mcp.field_options).description = "已提交"];
+  bool pushed = 4 [(trpc.mcp.field_options).description = "已推送"];
+  string log = 5 [(trpc.mcp.field_options).description = "跑过的命令和输出"];
+  string error = 6 [(trpc.mcp.field_options).description = "提交成功但推送失败等后半步的原因"];
+}
+
+// OpenInCursor 接口的请求：给 requirement_id 打开需求 .scratch 目录，给服务 key 打开服务目录，否则打开项目目录
+message OpenReq {
+  string project_key = 1 [(trpc.mcp.field_options).description = "项目 key"];
+  string key = 2 [(trpc.mcp.field_options).description = "服务 key"];
+  int64 requirement_id = 3 [(trpc.mcp.field_options).description = "需求 ID；大于 0 时打开该需求已登记的 .scratch/<slug> 目录"];
+  string scratch_dir = 4 [(trpc.mcp.field_options).description = "可选：需求含多个子仓 .scratch 目录时指定目标绝对路径，必须在该需求白名单目录内"];
+}
+
+// 打开目录类接口的响应
+message DirRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string dir = 3 [(trpc.mcp.field_options).description = "打开的目录"];
+}
+
+// OpenInGoland 接口的响应
+message OpenGolandRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string dir = 3 [(trpc.mcp.field_options).description = "打开的目录"];
+  string run_config = 4 [(trpc.mcp.field_options).description = "写好的调试配置名，没写为空"];
+  string run_config_file = 5 [(trpc.mcp.field_options).description = "调试配置文件的绝对路径，没写为空"];
+  string note = 6 [(trpc.mcp.field_options).description = "没写调试配置的原因，或写了之后要留意的事"];
+}
+
+// OpenTerminal 接口的请求
+message TerminalReq {
+  string key = 1 [(trpc.mcp.field_options).description = "服务 key"];
+  string node = 2 [(trpc.mcp.field_options).description = "节点名"];
+}
+
+// OpenTerminal 接口的响应
+message TerminalRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string machine = 3 [(trpc.mcp.field_options).description = "机器"];
+  string dir = 4 [(trpc.mcp.field_options).description = "机器上的目录"];
+  TerminalVia via = 5 [(trpc.mcp.field_options).description = "从哪里打开"];
+}
+
+// 一个仓库的拉取或推送结果
+message GitRepoResult {
+  string name = 1 [(trpc.mcp.field_options).description = "展示名：知识库，或相对知识库的路径"];
+  string dir = 2 [(trpc.mcp.field_options).description = "绝对路径"];
+  bool ok = 3 [(trpc.mcp.field_options).description = "这次成功"];
+  string summary = 4 [(trpc.mcp.field_options).description = "一行说明"];
+  string log = 5 [(trpc.mcp.field_options).description = "命令和输出"];
+}
+
+// GitPullAll 和 GitPushAll 接口的响应
+message GitSyncRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated GitRepoResult repos = 3 [(trpc.mcp.field_options).description = "按仓库清单顺序"];
+  int32 failed = 4 [(trpc.mcp.field_options).description = "失败的仓库数"];
+}
+
+// 一个仓库在全量拉取或推送里的实时状态
+message GitSyncProgressRepo {
+  string name = 1 [(trpc.mcp.field_options).description = "仓库展示名"];
+  string state = 2 [(trpc.mcp.field_options).description = "pending、running、ok、fail"];
+  string summary = 3 [(trpc.mcp.field_options).description = "完成后的一行说明"];
+}
+
+// GetGitSyncProgress 接口的响应
+message GitSyncProgressRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  bool running = 3 [(trpc.mcp.field_options).description = "是否仍有一批全量拉取或推送正在执行"];
+  int32 total = 4 [(trpc.mcp.field_options).description = "这批操作的仓库总数"];
+  int32 done = 5 [(trpc.mcp.field_options).description = "这批操作已完成的仓库数"];
+  repeated GitSyncProgressRepo repos = 6 [(trpc.mcp.field_options).description = "各仓库的实时状态，按仓库清单顺序"];
+}
+
+// GitPushAll 接口的请求
+message GitPushAllReq {
+  string message = 1 [(trpc.mcp.field_options).description = "有未提交改动时的提交说明，这些仓库会先提交再推送"];
+}
+
+// PauseRun、ResumeRun 和 StopRun 接口的请求
+message RunCtlReq {
+  string id = 1 [(trpc.mcp.field_options).description = "记录编号"];
+}
+
+// PauseRun、ResumeRun 和 StopRun 接口的响应
+message RunCtlRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  Run run = 3 [(trpc.mcp.field_options).description = "操作后的记录"];
+}
+
+// 工作台记下的一条分支
+message BranchRecord {
+  string key = 1 [(trpc.mcp.field_options).description = "服务 key"];
+  string branch = 2 [(trpc.mcp.field_options).description = "分支名"];
+  string label = 3 [(trpc.mcp.field_options).description = "公司是需求 ID，个人是 .scratch 目录名，没有就空"];
+  ProjectKind kind = 4 [(trpc.mcp.field_options).description = "个人的功能分支还是公司的需求分支"];
+  string created_at = 5 [(trpc.mcp.field_options).description = "记下的时间，RFC3339"];
+}
+
+// 一个服务仓库现在的分支
+message RepoHead {
+  string key = 1 [(trpc.mcp.field_options).description = "服务 key"];
+  string branch = 2 [(trpc.mcp.field_options).description = "当前分支"];
+}
+
+// ListBranches 接口的响应
+message ListBranchesRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated BranchRecord records = 3 [(trpc.mcp.field_options).description = "记下的分支，同一个仓库的服务都会带上"];
+  repeated RepoHead heads = 4 [(trpc.mcp.field_options).description = "这些仓库现在的分支"];
+}
+
+// ListScratch 接口的响应
+message ScratchRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated string names = 3 [(trpc.mcp.field_options).description = ".scratch 下的目录名"];
+}
+
+// 对话页可筛选、可展示的一个项目
+message ConversationProject {
+  int64 id = 1 [(trpc.mcp.field_options).description = "项目数据库 ID，只在当前响应里关联归属"];
+  string key = 2 [(trpc.mcp.field_options).description = "项目 key"];
+  string title = 3 [(trpc.mcp.field_options).description = "显示名。归档中的项目仍是原来的显示名"];
+  ProjectStatus status = 4 [(trpc.mcp.field_options).description = "跟进中或归档中。归档中的不进默认筛选，对话和经验上仍显示原显示名并标出归档中"];
+}
+
+// 对话页上的一条对话
+message ConversationItem {
+  string cursor_id = 1 [(trpc.mcp.field_options).description = "Cursor 对话 id"];
+  string title = 2 [(trpc.mcp.field_options).description = "标题，没有就空"];
+  int32 status = 3 [(trpc.mcp.field_options).description = "对话状态：0未知 1未分析 2已分析 3失败 4已删除"];
+  string source_updated_at = 4 [(trpc.mcp.field_options).description = "最后更新时间，含子任务，RFC3339"];
+  string summary = 5 [(trpc.mcp.field_options).description = "描述，不超过三句；还没分析成功过为空"];
+  repeated int64 project_ids = 6 [(trpc.mcp.field_options).description = "归属的项目 ID，空就是未归属"];
+  string file_path = 7 [(trpc.mcp.field_options).description = "对话文件绝对路径"];
+  string error = 8 [(trpc.mcp.field_options).description = "最近一次分析失败原因；成功或未分析过为空"];
+  repeated int64 requirement_ids = 9 [(trpc.mcp.field_options).description = "有效关联的需求 ID"];
+}
+
+// ListConversations 接口的请求
+message ListConversationsReq {
+  int32 status = 1 [(trpc.mcp.field_options).description = "0 全部，其余同 ConversationItem.status"];
+  string query = 2 [(trpc.mcp.field_options).description = "标题或描述的子串，空串不筛"];
+  string project_key = 3 [(trpc.mcp.field_options).description = "项目 key，空不按项目筛"];
+  bool unassigned = 4 [(trpc.mcp.field_options).description = "为真时只要未归属的，不看 project_key"];
+  int64 requirement_id = 5 [(trpc.mcp.field_options).description = "可选按需求 ID 筛对话"];
+}
+
+// ListConversations 接口的响应
+message ListConversationsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated ConversationItem conversations = 3 [(trpc.mcp.field_options).description = "最后更新时间新的在前"];
+  repeated ConversationProject projects = 4 [(trpc.mcp.field_options).description = "项目表里的全部项目，没有服务的项目也在里面"];
+  repeated RequirementBrief requirements = 5 [(trpc.mcp.field_options).description = "供对话页展示需求胶囊与选择绑定的需求摘要"];
+}
+
+// ReadConversation 接口的请求
+message ReadConversationReq {
+  string cursor_id = 1 [(trpc.mcp.field_options).description = "Cursor 对话 id"];
+}
+
+// ReadConversation 接口的响应
+message ReadConversationRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string body = 3 [(trpc.mcp.field_options).description = "对话正文，按时间从旧到新。超过 20 万字只留最近的 20 万字"];
+  bool truncated = 4 [(trpc.mcp.field_options).description = "为真表示正文被截到最近的 20 万字"];
+  string file_path = 5 [(trpc.mcp.field_options).description = "对话文件绝对路径"];
+}
+
+// AnalyzeConversations 接口的响应
+message AnalyzeConversationsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  int32 queued = 3 [(trpc.mcp.field_options).description = "待补跑的未分析和失败条数"];
+  string hint = 4 [(trpc.mcp.field_options).description = "给页面看的一句说明"];
+}
+
+// 经验页各状态的条数统计，供顶部胶囊徽标展示
+message ExperienceCounts {
+  int32 pending = 1;    // 待确认条数
+  int32 confirmed = 2;  // 已确认条数
+  int32 ignored = 3;    // 已忽略条数
+  int32 conflict = 4;   // 冲突条数
+}
+
+// ListPageExperiences 接口的请求
+message ListPageExperiencesReq {
+  ExperienceStatus status = 1 [(trpc.mcp.field_options).description = "0 全部，其余按状态筛"];
+  string project_key = 2 [(trpc.mcp.field_options).description = "具体项目 key；public_only 为真时忽略。填 unassigned 只看还没定归属的，公共经验不在里面"];
+  bool public_only = 3 [(trpc.mcp.field_options).description = "为真时只看公共经验"];
+  ExperienceType type = 4 [(trpc.mcp.field_options).description = "0 全部，其余按经验类型筛"];
+  string query = 5 [(trpc.mcp.field_options).description = "搜场景、机制、因果、动作和标签"];
+  int64 requirement_id = 6 [(trpc.mcp.field_options).description = "可选按需求 ID 过滤（含直接绑定该需求或来自其关联对话的公共经验）"];
+}
+
+// ListPageExperiences 接口的响应
+message ListPageExperiencesRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated Experience experiences = 3 [(trpc.mcp.field_options).description = "匹配的经验列表，按最后修改时间倒序"];
+  map<int64, Experience> conflict_targets = 4 [(trpc.mcp.field_options).description = "列表里冲突经验所引用的目标经验详情，键为经验 ID，方便页面并排对比"];
+  ExperienceCounts counts = 5 [(trpc.mcp.field_options).description = "全局各状态条数（不受当前 status 筛选影响，受归属/类型/关键词筛选影响或全局计数）"];
+  repeated ConversationProject projects = 6 [(trpc.mcp.field_options).description = "可供筛选和选归属的全部项目"];
+}
+
+// 新增或编辑一条经验
+message SaveExperienceReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "修改时填经验 ID；新增时填 0（新增后直接为已确认）"];
+  string project_key = 2 [(trpc.mcp.field_options).description = "归属项目 key；空串表示公共经验；unassigned 表示还没定归属，不能直接确认"];
+  ExperienceType type = 3 [(trpc.mcp.field_options).description = "经验类型，必填"];
+  repeated string tags = 4 [(trpc.mcp.field_options).description = "检索标签"];
+  string when = 5 [(trpc.mcp.field_options).description = "适用场景与不适用边界，必填"];
+  string what = 6 [(trpc.mcp.field_options).description = "机制与事实，必填"];
+  string why = 7 [(trpc.mcp.field_options).description = "隐藏因果，必填"];
+  string default_action = 8 [(trpc.mcp.field_options).description = "默认错动作，必填"];
+  string correct_action = 9 [(trpc.mcp.field_options).description = "正确动作，必填"];
+  string verification = 10 [(trpc.mcp.field_options).description = "存活确认与首查锚点，可空"];
+  bool confirm = 11 [(trpc.mcp.field_options).description = "编辑待确认/冲突/已忽略经验时，设为 true 则保存后顺便改成已确认"];
+  int64 requirement_id = 12 [(trpc.mcp.field_options).description = "关联需求 ID；0 表示不关联具体需求，大于 0 须属于同一 project_key"];
+}
+
+// SaveExperience 和 SetExperienceStatus 接口的响应
+message SaveExperienceRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  Experience experience = 3 [(trpc.mcp.field_options).description = "保存后的经验"];
+}
+
+// 切换单条经验状态（确认 / 忽略）
+message SetExperienceStatusReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "经验 ID"];
+  ExperienceStatus status = 2 [(trpc.mcp.field_options).description = "目标状态：只允许 CONFIRMED 或 IGNORED"];
+}
+
+// 消解冲突：保留本条为已确认，并把撞上的对方经验改为已忽略
+message ResolveExperienceConflictReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "当前处于冲突状态的经验 ID"];
+  bool ignore_conflicts = 2 [(trpc.mcp.field_options).description = "true：本条变已确认且把 conflict_ids 里的经验改为已忽略；false：仅把本条改为已忽略"];
+}
+
+// 删除一条经验的请求
+message DeleteExperienceReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "要删除的经验 ID"];
+}
+
+// 页面写操作的通用响应
+message MutationRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+}
+
+// OrganizeExperiences 接口的响应
+message OrganizeExperiencesRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  int32 pending_check = 3 [(trpc.mcp.field_options).description = "本次待检查的已确认经验条数"];
+  string hint = 4 [(trpc.mcp.field_options).description = "给页面展示的提示文案"];
+}
+
+// 需求页各状态的条数统计
+message RequirementCounts {
+  int32 active = 1 [(trpc.mcp.field_options).description = "进行中条数"];
+  int32 done = 2 [(trpc.mcp.field_options).description = "已完成条数"];
+  int32 ignored = 3 [(trpc.mcp.field_options).description = "已忽略条数"];
+}
+
+// ListPageRequirements 接口的请求
+message ListPageRequirementsReq {
+  RequirementStatus status = 1 [(trpc.mcp.field_options).description = "0 全部（默认不含已忽略），其余按状态筛"];
+  string project_key = 2 [(trpc.mcp.field_options).description = "空串表示全部项目"];
+  string query = 3 [(trpc.mcp.field_options).description = "搜标识、标题、说明"];
+  bool include_ignored = 4 [(trpc.mcp.field_options).description = "status 为 0 时是否包含已忽略需求"];
+}
+
+// ListPageRequirements 接口的响应
+message ListPageRequirementsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated RequirementBrief requirements = 3 [(trpc.mcp.field_options).description = "匹配的需求列表，按最近活跃时间倒序"];
+  RequirementCounts counts = 4 [(trpc.mcp.field_options).description = "当前项目和搜索词下各状态条数"];
+  repeated ConversationProject projects = 5 [(trpc.mcp.field_options).description = "可供筛选和选归属的全部项目"];
+}
+
+// 新增或编辑一条需求的请求
+message SaveRequirementReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "0 为新建，大于 0 为编辑"];
+  string project_key = 2 [(trpc.mcp.field_options).description = "新建必填，所属项目 key；编辑时不支持修改所属项目"];
+  string slug = 3 [(trpc.mcp.field_options).description = "必填，项目内唯一标识"];
+  string title = 4 [(trpc.mcp.field_options).description = "必填，显示标题"];
+  string summary = 5 [(trpc.mcp.field_options).description = "简要说明，可空"];
+  RequirementStatus status = 6 [(trpc.mcp.field_options).description = "状态，0 时默认 ACTIVE"];
+}
+
+// SaveRequirement 和 SetRequirementStatus 接口的响应
+message SaveRequirementRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  RequirementBrief requirement = 3 [(trpc.mcp.field_options).description = "保存后的需求摘要"];
+}
+
+// 切换单条需求状态的请求
+message SetRequirementStatusReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "需求 ID"];
+  RequirementStatus status = 2 [(trpc.mcp.field_options).description = "目标状态：ACTIVE、DONE 或 IGNORED"];
+}
+
+// 删除一条需求的请求
+message DeleteRequirementReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "要删除的需求 ID"];
+}
+
+// SyncRequirements 接口的响应
+message SyncRequirementsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  int32 total_requirements = 3 [(trpc.mcp.field_options).description = "同步后库内需求总条数"];
+  int32 created_requirements = 4 [(trpc.mcp.field_options).description = "本次新发现入库的需求条数"];
+  int32 linked_conversations = 5 [(trpc.mcp.field_options).description = "本次路径匹配新建立需求关联的对话条数"];
+  string hint = 6 [(trpc.mcp.field_options).description = "给页面展示的提示文案"];
+}
+
+// GetPageRequirement 接口的响应：与 GetRequirementRsp 同结构，但 experiences 含非已忽略经验供页面查看与跳转
+message GetPageRequirementRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  RequirementBrief requirement = 3 [(trpc.mcp.field_options).description = "需求摘要与跨项目关联"];
+  repeated RequirementDoc docs = 4 [(trpc.mcp.field_options).description = ".scratch 下的可读设计与测试结论文档"];
+  repeated ConversationItem conversations = 5 [(trpc.mcp.field_options).description = "关联对话，按更新时间倒序"];
+  repeated Experience experiences = 6 [(trpc.mcp.field_options).description = "非已忽略的关联经验（含待确认、已确认、冲突及关联对话沉淀的公共经验）"];
+  repeated Run runs = 7 [(trpc.mcp.field_options).description = "关联发布与操作记录（含前置检查 checklist），按时间倒序"];
+  repeated BranchRecord branches = 8 [(trpc.mcp.field_options).description = "关联分支记录"];
+}
+
+// 读取单份需求可读文档正文的请求
+message ReadRequirementDocReq {
+  int64 requirement_id = 1 [(trpc.mcp.field_options).description = "需求 ID"];
+  string repo_label = 2 [(trpc.mcp.field_options).description = "所在目录标识：项目根为空串，服务子仓为服务名"];
+  string rel_path = 3 [(trpc.mcp.field_options).description = "相对对应 .scratch/<slug> 目录的路径"];
+}
+
+// ReadRequirementDoc 接口的响应
+message ReadRequirementDocRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  string rel_path = 3 [(trpc.mcp.field_options).description = "相对对应 .scratch/<slug> 目录的路径"];
+  string abs_path = 4 [(trpc.mcp.field_options).description = "本机文件绝对路径"];
+  string kind = 5 [(trpc.mcp.field_options).description = "文件类型：markdown、html、sql、text"];
+  string content = 6 [(trpc.mcp.field_options).description = "文档正文；超过 20 万字符会截断"];
+  bool truncated = 7 [(trpc.mcp.field_options).description = "为真表示正文超过 20 万字符已被截断"];
+}
+
+// 手动设置单条对话有效关联需求的请求
+message SetConversationRequirementsReq {
+  string cursor_id = 1 [(trpc.mcp.field_options).description = "Cursor 对话 id"];
+  repeated int64 requirement_ids = 2 [(trpc.mcp.field_options).description = "新的有效需求 ID 集合；原有效关联但未包含的将记为人工排除"];
+}
+
+// 事后设置、改绑或解除单条操作记录关联需求的请求
+message SetRunRequirementReq {
+  string run_id = 1 [(trpc.mcp.field_options).description = "操作记录编号"];
+  int64 requirement_id = 2 [(trpc.mcp.field_options).description = "关联需求 ID；0 表示解除关联"];
+}
+
+// 一条任务记录。List 不含 output；Get 含 output
+message PlanTaskRun {
+  int64 id = 1 [(trpc.mcp.field_options).description = "任务记录 ID，停止和查输出用它"];
+  int64 task_id = 2 [(trpc.mcp.field_options).description = "计划任务 ID；任务删了仍保留"];
+  string task_name = 3 [(trpc.mcp.field_options).description = "开始时的显示名快照"];
+  PlanTaskKind kind = 4 [(trpc.mcp.field_options).description = "开始时的执行类型快照"];
+  string script = 5 [(trpc.mcp.field_options).description = "开始时的脚本路径快照"];
+  string args = 6 [(trpc.mcp.field_options).description = "开始时的附加参数快照"];
+  PlanTaskTrigger trigger = 7 [(trpc.mcp.field_options).description = "到点还是立即执行"];
+  PlanTaskRunStatus status = 8 [(trpc.mcp.field_options).description = "状态"];
+  int32 exit_code = 9 [(trpc.mcp.field_options).description = "进程退出码；没拉起来或跳过为 -1"];
+  string error = 10 [(trpc.mcp.field_options).description = "跳过原因或起不来的原因，没有为空"];
+  string output = 11 [(trpc.mcp.field_options).description = "stdout 和 stderr 按到达顺序合成；List 里为空"];
+  bool truncated = 12 [(trpc.mcp.field_options).description = "输出是否因超过 256KB 被截断"];
+  string started_at = 13 [(trpc.mcp.field_options).description = "开始时间 2006-01-02 15:04:05.000"];
+  string ended_at = 14 [(trpc.mcp.field_options).description = "结束时间，没结束为空"];
+  bool task_deleted = 15 [(trpc.mcp.field_options).description = "对应计划任务是否已删除"];
+}
+
+// 一条计划任务
+message PlanTask {
+  int64 id = 1 [(trpc.mcp.field_options).description = "计划任务 ID"];
+  string name = 2 [(trpc.mcp.field_options).description = "显示名，全局唯一"];
+  string cron = 3 [(trpc.mcp.field_options).description = "6 段 cron，秒 分 时 日 月 周，例如每天 8 点 0 0 8 * * *"];
+  PlanTaskKind kind = 4 [(trpc.mcp.field_options).description = "执行类型"];
+  string script = 5 [(trpc.mcp.field_options).description = "本机绝对路径"];
+  string args = 6 [(trpc.mcp.field_options).description = "附加参数，按空白拆成 argv"];
+  int32 timeout_sec = 7 [(trpc.mcp.field_options).description = "超时秒数，最少 60，默认 1800"];
+  PlanTaskStatus status = 8 [(trpc.mcp.field_options).description = "启用或停用"];
+  string created_at = 9 [(trpc.mcp.field_options).description = "创建时间 2006-01-02 15:04:05"];
+  string updated_at = 10 [(trpc.mcp.field_options).description = "最后修改时间 2006-01-02 15:04:05"];
+  PlanTaskRun last_run = 11 [(trpc.mcp.field_options).description = "最近一条任务记录，没有过记录则为空；不含 output"];
+  string next_run_at = 12 [(trpc.mcp.field_options).description = "下次应跑时间 2006-01-02 15:04:05；停用或算不出则为空"];
+  string desc = 13 [(trpc.mcp.field_options).description = "这条任务做什么，可空，最长 512 个字符"];
+}
+
+// ListPlanTasks 接口的响应
+message ListPlanTasksRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated PlanTask tasks = 3 [(trpc.mcp.field_options).description = "全部计划任务，按 id 升序"];
+}
+
+// 新建或编辑一条计划任务的请求
+message SavePlanTaskReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "0 为新建，大于 0 为编辑"];
+  string name = 2 [(trpc.mcp.field_options).description = "必填，显示名，全局唯一"];
+  string cron = 3 [(trpc.mcp.field_options).description = "必填，6 段 cron"];
+  PlanTaskKind kind = 4 [(trpc.mcp.field_options).description = "必填，python 或 shell"];
+  string script = 5 [(trpc.mcp.field_options).description = "必填，本机绝对路径，保存时文件必须存在"];
+  string args = 6 [(trpc.mcp.field_options).description = "附加参数，可空"];
+  int32 timeout_sec = 7 [(trpc.mcp.field_options).description = "超时秒数；0 表示默认 1800；小于 60 且非 0 拒绝"];
+  PlanTaskStatus status = 8 [(trpc.mcp.field_options).description = "0 时新建当作启用，编辑表示不改"];
+  string desc = 9 [(trpc.mcp.field_options).description = "这条任务做什么，可空，最长 512 个字符"];
+}
+
+// SavePlanTask 和 SetPlanTaskStatus 接口的响应
+message SavePlanTaskRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  PlanTask task = 3 [(trpc.mcp.field_options).description = "保存后的计划任务"];
+}
+
+// 只切计划任务启用或停用的请求
+message SetPlanTaskStatusReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "计划任务 ID"];
+  PlanTaskStatus status = 2 [(trpc.mcp.field_options).description = "目标状态：启用或停用"];
+}
+
+// 删除一条计划任务配置的请求
+message DeletePlanTaskReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "要删除的计划任务 ID"];
+}
+
+// 立即执行一条计划任务的请求
+message RunPlanTaskReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "要立即执行的计划任务 ID"];
+}
+
+// RunPlanTask 接口的响应
+message RunPlanTaskRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  PlanTaskRun run = 3 [(trpc.mcp.field_options).description = "新建的任务记录，此时一般为进行中"];
+}
+
+// 停止一条进行中的任务记录的请求。没有暂停。
+message StopPlanTaskRunReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "要停止的任务记录 ID"];
+}
+
+// StopPlanTaskRun 接口的响应
+message StopPlanTaskRunRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  PlanTaskRun run = 3 [(trpc.mcp.field_options).description = "停止后的任务记录"];
+}
+
+// 任务记录列表的请求
+message ListPlanTaskRunsReq {
+  int64 task_id = 1 [(trpc.mcp.field_options).description = "只看这个计划任务；0 表示全部，含已删除任务留下的记录"];
+  int32 limit = 2 [(trpc.mcp.field_options).description = "最多几条，默认 50"];
+}
+
+// ListPlanTaskRuns 接口的响应
+message ListPlanTaskRunsRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  repeated PlanTaskRun runs = 3 [(trpc.mcp.field_options).description = "按开始时间倒序，不含 output"];
+}
+
+// 读取一条任务记录的请求
+message GetPlanTaskRunReq {
+  int64 id = 1 [(trpc.mcp.field_options).description = "任务记录 ID"];
+}
+
+// GetPlanTaskRun 接口的响应
+message GetPlanTaskRunRsp {
+  int32 code = 1 [(trpc.mcp.field_options).description = "响应码：0-成功，其他-失败"];
+  string msg = 2 [(trpc.mcp.field_options).description = "响应消息，默认成功为空"];
+  PlanTaskRun run = 3 [(trpc.mcp.field_options).description = "含 output，进行中为当前已捕获的输出"];
+}
+
+// 页面接口，只给工作台页面调用，不是 MCP 工具。
+service Page {
+  // 总览：个人项目、服务、地域、机器、每个服务最近一次发布，不连机器。
+  rpc GetOverview(Empty) returns (OverviewRsp);
+  // 全部个人服务的线上状态，每台机器只 ssh 一次。
+  rpc ListStatus(Empty) returns (ListStatusRsp);
+  // 公司服务页：每个公司服务的仓库和环境状态。
+  rpc ListCompany(ListCompanyReq) returns (ListCompanyRsp);
+  // 读一条记录和它从 offset 起的输出，页面轮询用。
+  rpc ReadRunLog(ReadRunLogReq) returns (RunLogRsp);
+  // 暂停正在跑的操作：冻住当前步骤，不开始下一步。再调 ResumeRun 继续。
+  rpc PauseRun(RunCtlReq) returns (RunCtlRsp);
+  // 继续已暂停的操作。
+  rpc ResumeRun(RunCtlReq) returns (RunCtlRsp);
+  // 停止正在跑的操作：杀掉当前步骤，后面的步骤不再跑。已经换上去的节点不会自动换回。
+  rpc StopRun(RunCtlReq) returns (RunCtlRsp);
+  // 项目仓库的分支和改动。
+  rpc GetGitState(ProjectReq) returns (GitState);
+  // 提交项目仓库里的全部改动，可选推送。
+  rpc GitCommit(GitCommitReq) returns (GitCommitRsp);
+  // 拉取知识库、它的子模块，以及全部项目仓库。只快进，一个失败不影响其他仓库。
+  rpc GitPullAll(Empty) returns (GitSyncRsp);
+  // 推送知识库、它的子模块，以及全部项目仓库。有未提交改动的先提交再推送。不强制推送。
+  rpc GitPushAll(GitPushAllReq) returns (GitSyncRsp);
+  // 当前或最近一批全量拉取、推送的实时进度，页面轮询用。
+  rpc GetGitSyncProgress(Empty) returns (GitSyncProgressRsp);
+  // 工作台建过或切到过的分支，按仓库挂到对应服务上；heads 是这些仓库现在的分支。
+  rpc ListBranches(Empty) returns (ListBranchesRsp);
+  // 服务仓库 .scratch 下的目录名，给个人服务新建功能分支时选用。没有这个目录就空。
+  rpc ListScratch(KeyReq) returns (ScratchRsp);
+  // 用 Cursor 打开服务目录或项目目录。
+  rpc OpenInCursor(OpenReq) returns (DirRsp);
+  // 用微信开发者工具打开小程序。
+  rpc OpenInWechat(KeyReq) returns (DirRsp);
+  // 用 GoLand 打开后台服务的目录，并写好「本机调试」的运行配置。
+  rpc OpenInGoland(KeyReq) returns (OpenGolandRsp);
+  // 用 Sourcetree 打开服务所在仓库。
+  rpc OpenInSourceTree(KeyReq) returns (DirRsp);
+  // 开终端 ssh 到节点所在机器并进入目录。
+  rpc OpenTerminal(TerminalReq) returns (TerminalRsp);
+  // 对话页：库里的对话，最后更新时间新的在前。按项目、未归属、状态筛选，搜索标题和描述。
+  rpc ListConversations(ListConversationsReq) returns (ListConversationsRsp);
+  // 点开一条对话时临时读 Cursor 里的正文，不写库。Cursor 里没有这条就返回原因。
+  rpc ReadConversation(ReadConversationReq) returns (ReadConversationRsp);
+  // 记下范围内还没入库的对话，后台按轮次补跑未分析和失败的，已经成功的不重跑。两小时内还在聊的先不碰。已经在跑就返回忙。
+  rpc AnalyzeConversations(Empty) returns (AnalyzeConversationsRsp);
+  // 经验页：按状态、归属、类型、关键词列经验，附带冲突对比目标和各状态计数。
+  rpc ListPageExperiences(ListPageExperiencesReq) returns (ListPageExperiencesRsp);
+  // 手动新增（直接已确认）或编辑一条经验。
+  rpc SaveExperience(SaveExperienceReq) returns (SaveExperienceRsp);
+  // 把一条经验标为已确认或已忽略。
+  rpc SetExperienceStatus(SetExperienceStatusReq) returns (SaveExperienceRsp);
+  // 消解一条冲突经验：保留本条并忽略冲突对方，或忽略本条。
+  rpc ResolveExperienceConflict(ResolveExperienceConflictReq) returns (MutationRsp);
+  // 物理删除一条经验。
+  rpc DeleteExperience(DeleteExperienceReq) returns (MutationRsp);
+  // 立即在后台触发一次经验冲突整理；已在跑时返回忙。
+  rpc OrganizeExperiences(Empty) returns (OrganizeExperiencesRsp);
+  // 需求页：按状态、项目、关键词列需求，附带各状态计数和可选项目列表。
+  rpc ListPageRequirements(ListPageRequirementsReq) returns (ListPageRequirementsRsp);
+  // 需求详情页：按需求 ID 或 project_key + slug 查询整包详情（含待确认与冲突经验）。
+  rpc GetPageRequirement(GetRequirementReq) returns (GetPageRequirementRsp);
+  // 读取需求 .scratch 目录下单份可读文档正文，严格校验路径在白名单目录树内。
+  rpc ReadRequirementDoc(ReadRequirementDocReq) returns (ReadRequirementDocRsp);
+  // 手动新建或编辑一条需求，保存后标记为人工改过防定时扫描覆盖。
+  rpc SaveRequirement(SaveRequirementReq) returns (SaveRequirementRsp);
+  // 切换一条需求的状态（进行中 / 已完成 / 已忽略），标记为人工改过。
+  rpc SetRequirementStatus(SetRequirementStatusReq) returns (SaveRequirementRsp);
+  // 物理删除一条需求，并在同一事务中解绑关联对话、经验和操作记录。
+  rpc DeleteRequirement(DeleteRequirementReq) returns (MutationRsp);
+  // 立即扫描各项目 .scratch 目录与分支记录同步需求；正在跑时返回忙。
+  rpc SyncRequirements(Empty) returns (SyncRequirementsRsp);
+  // 手动设置一条对话的有效关联需求集合：移除项记为人工排除防回填，新增项记为人工指定并补齐项目归属。
+  rpc SetConversationRequirements(SetConversationRequirementsReq) returns (MutationRsp);
+  // 事后给一条操作记录绑定、改绑或解绑需求（0 表示解除绑定；整套发布禁止绑定单项目需求）。
+  rpc SetRunRequirement(SetRunRequirementReq) returns (MutationRsp);
+  // 全部计划任务，带上次记录摘要和下次应跑时间。
+  rpc ListPlanTasks(Empty) returns (ListPlanTasksRsp);
+  // 新建或编辑一条计划任务。
+  rpc SavePlanTask(SavePlanTaskReq) returns (SavePlanTaskRsp);
+  // 只切启用或停用。
+  rpc SetPlanTaskStatus(SetPlanTaskStatusReq) returns (SavePlanTaskRsp);
+  // 硬删计划任务配置行，不删任务记录；进行中则失败。
+  rpc DeletePlanTask(DeletePlanTaskReq) returns (MutationRsp);
+  // 立即执行一条计划任务，异步，返回新建的任务记录。
+  rpc RunPlanTask(RunPlanTaskReq) returns (RunPlanTaskRsp);
+  // 停止一条进行中的任务记录。先终止，3 秒后强杀。已结束的记录拒绝。没有暂停。
+  rpc StopPlanTaskRun(StopPlanTaskRunReq) returns (StopPlanTaskRunRsp);
+  // 任务记录列表，不含输出。
+  rpc ListPlanTaskRuns(ListPlanTaskRunsReq) returns (ListPlanTaskRunsRsp);
+  // 一条任务记录，含输出；进行中可轮询。
+  rpc GetPlanTaskRun(GetPlanTaskRunReq) returns (GetPlanTaskRunRsp);
+}

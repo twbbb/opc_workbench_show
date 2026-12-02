@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知识库架构</title>
+<style>
+  :root{
+    --bg:#f7f6f2; --card:#fff; --ink:#1f2328; --muted:#6b7280; --line:#e5e2da;
+    --dev:#2f6fde; --dev-soft:#e8f0fd;
+    --ops:#0f9d78; --ops-soft:#e3f5ef;
+    --write:#d9822b; --write-soft:#fbefe1;
+    --kb:#7a5af5; --kb-soft:#efeafe;
+    --todo:#9ca3af;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#14161a; --card:#1d2026; --ink:#e6e6e6; --muted:#9aa1ab; --line:#2d3139;
+      --dev-soft:#1c2a44; --ops-soft:#16302a; --write-soft:#352717; --kb-soft:#272040; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  main{max-width:1080px;margin:0 auto;padding:28px 20px 80px}
+  .back{font-size:14px;text-decoration:none}
+  h1{font-size:32px;margin:12px 0 8px;letter-spacing:.5px}
+  h2{font-size:22px;margin:52px 0 6px;display:flex;align-items:center;gap:10px}
+  h2 .no{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--ink);color:var(--bg);font-size:15px}
+  h3{font-size:16px;margin:24px 0 10px}
+  p.lead{color:var(--muted);margin:0 0 14px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--line);padding:1px 5px;border-radius:4px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(3,1fr)}
+  @media (max-width:820px){ .g2,.g3{grid-template-columns:1fr} h1{font-size:26px} }
+  .note{font-size:13px;color:var(--muted);margin-top:8px}
+  .muted{color:var(--muted)}
+  a{color:var(--dev)}
+  .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;font-weight:600}
+
+  /* split: stable vs workbench */
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:820px){.two{grid-template-columns:1fr}}
+  .blk{border-radius:14px;padding:14px 16px;border:1.5px solid var(--c);background:var(--soft)}
+  .blk b{color:var(--c)} .blk .d{font-size:13px;color:var(--muted)}
+
+  /* decision */
+  .decide{display:flex;flex-direction:column;gap:0}
+  .q{display:grid;grid-template-columns:1fr 46px 1fr;align-items:center;gap:0}
+  .q .ask{background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;font-weight:600}
+  .q .ask small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+  .q .yes{text-align:center;color:var(--ops);font-weight:700;font-size:13px;position:relative}
+  .q .yes::after{content:"";position:absolute;left:4px;right:4px;top:50%;height:2px;background:var(--ops);z-index:-1}
+  .q .dest{border-radius:12px;padding:10px 14px;border:1.5px solid var(--c);background:var(--soft)}
+  .q .dest b{color:var(--c)} .q .dest small{display:block;color:var(--muted);font-size:12px}
+  .no-arrow{margin-left:22px;border-left:2px dashed var(--muted);height:22px;position:relative}
+  .no-arrow span{position:absolute;left:8px;top:1px;font-size:12px;color:var(--muted)}
+  @media (max-width:700px){.q{grid-template-columns:1fr}.q .yes{padding:4px 0}.q .yes::after{display:none}}
+
+  /* kitchen */
+  .kitchen{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+  @media (max-width:820px){.kitchen{grid-template-columns:1fr 1fr}}
+  .kc{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--c);border-radius:12px;padding:12px;text-align:center}
+  .kc .e{font-size:30px}
+  .kc b{display:block}
+  .kc .p{font-size:12px;color:var(--muted)}
+  .heat{height:6px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}
+  .heat i{display:block;height:100%;background:var(--c)}
+
+  /* tree */
+  pre.tree-txt{margin:0;font:13px/1.7 ui-monospace,Menlo,monospace;white-space:pre;overflow:auto}
+  .hl{color:var(--kb);font-weight:700} .hl2{color:var(--dev);font-weight:700} .dim{color:var(--muted)}
+  .agents{font:13px/1.7 ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 14px;white-space:pre-wrap}
+  .agents .c1{color:var(--kb);font-weight:700}
+
+  ul.tight{margin:6px 0 0;padding-left:18px} ul.tight li{margin:3px 0}
+  .bad{text-decoration:line-through;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500}
+</style>
+</head>
+<body>
+<main>
+
+<a class="back" href="超级个体工作台总纲.html">← 返回总纲</a>
+<h1>知识库架构</h1>
+<p class="lead">第二大脑知识库 <code>opc_workbench</code> 为什么这样组织：一条知识放哪、目录怎么分层、<code>AGENTS.md</code> 怎么写。执行规则以根目录 <code>AGENTS.md</code> 为准，本页只补原因和细则。</p>
+
+<!-- 1 -->
+<h2><span class="no">1</span>知识库只管稳定知识</h2>
+<div class="two">
+  <div class="blk" style="--c:var(--kb);--soft:var(--kb-soft)"><b>知识库（文件）</b>
+    <div class="d">稳定知识：不频繁变化、要长期引用的规范、skill、踩坑记录、半熟素材、存档。</div></div>
+  <div class="blk" style="--c:var(--dev);--soft:var(--dev-soft)"><b>workbench 与运维台（不复制进文件）</b>
+    <div class="d">工作记忆：对话、经验、需求整包。运行态：服务、监控、日志。</div></div>
+</div>
+<div class="card" style="margin-top:14px">
+  <b>skill 是懂了之后抽出来的</b>：同一件事亲手跑通、验过一遍，才把步骤固化成 skill。不懂就做成 skill，固化的是错误。
+</div>
+
+<!-- 2 -->
+<h2><span class="no">2</span>公共知识还是项目知识</h2>
+<p class="lead">一条代码知识先问：<b>换一个项目，它还成立吗？</b></p>
+<div class="grid g3">
+  <div class="blk" style="--c:var(--kb);--soft:var(--kb-soft)"><b>成立 → 公共知识</b><div class="d">放本库。</div></div>
+  <div class="blk" style="--c:var(--dev);--soft:var(--dev-soft)"><b>只对一个项目成立 → 项目知识</b><div class="d">留在项目仓库。</div></div>
+  <div class="blk" style="--c:var(--write);--soft:var(--write-soft)"><b>拿不准 → 先留项目里</b><div class="d">等第二个项目用到再提上来。</div></div>
+</div>
+<p class="note">冲突时以项目知识为准，并在项目里写明覆盖了哪条公共知识。workbench 里的经验也按这条分：归一个项目，或归「公共」。</p>
+
+<!-- 3 -->
+<h2><span class="no">3</span>目录三层，每层一份 AGENTS.md</h2>
+<div class="grid g2">
+  <div class="card">
+    <h3 style="margin-top:0">分区 / 小类 / 文件</h3>
+<pre class="tree-txt">opc_workbench/
+├─ <span class="hl">AGENTS.md</span>            <span class="dim">← agent 从这里的分区表进入</span>
+├─ 03_领域/            <span class="dim">分区</span>
+│  ├─ <span class="hl">AGENTS.md</span>
+│  └─ 开发/            <span class="dim">小类</span>
+│     ├─ <span class="hl">AGENTS.md</span>
+│     └─ 旧电脑同步.md  <span class="dim">文件：一个知识点一个</span>
+└─ 01_skill/…          <span class="dim">一个 skill 算一条，不拆</span></pre>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">AGENTS.md 只写两样</h3>
+<div class="agents"><span class="c1">第一句：这个目录做什么。</span>
+文件A.md 一句话说明
+文件B.md 一句话说明
+子目录C  一句话说明</div>
+    <p class="note">agent 逐层读 <code>AGENTS.md</code> 找到目标。</p>
+  </div>
+</div>
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><b>为什么不要中央索引</b>
+    <ul class="tight"><li>中央索引容易过期；每层只管自己的下一级，增删挪文件只改所在目录的 <code>AGENTS.md</code>。</li>
+    <li>agent 按需往下读，只加载走到的那几层，省上下文。</li>
+    <li>挪了文件，在整个工作区搜一遍旧路径：项目仓库也会引用本库。</li></ul></div>
+  <div class="card"><b>试过、放弃了的分法</b>
+    <ul class="tight"><li><span class="bad">按需求 / 实现 / 部署 / 运维</span>：同一条知识卡在生命周期里。</li>
+    <li><span class="bad">按本机 / 云上 / 个人</span>：同一件事拆到多个地方。</li>
+    <li>现在只按行动关系和责任归位，也就是 <b>PARA</b>。</li></ul></div>
+</div>
+
+<!-- 4 -->
+<h2><span class="no">4</span>PARA 归位：按顺序问，停在第一句「有」</h2>
+<div class="card decide">
+  <div class="q"><div class="ask">① 推进哪个正在做的需求或项目？</div><div class="yes">有 →</div>
+    <div class="dest" style="--c:var(--dev);--soft:var(--dev-soft)"><b>项目</b> <code>02_project/</code> · <code>02_项目/</code>
+      <small>代码需求进仓库 <code>.scratch/</code>；作品进 <code>02_项目/定位写作/</code></small></div></div>
+  <div class="no-arrow"><span>没有 ↓</span></div>
+  <div class="q"><div class="ask">② 守哪项长期责任？</div><div class="yes">有 →</div>
+    <div class="dest" style="--c:var(--ops);--soft:var(--ops-soft)"><b>领域</b> <code>03_领域/</code><small>没有终点，但有要守住的标准</small></div></div>
+  <div class="no-arrow"><span>没有 ↓</span></div>
+  <div class="q"><div class="ask">③ 以后还想看吗？</div><div class="yes">有 →</div>
+    <div class="dest" style="--c:var(--kb);--soft:var(--kb-soft)"><b>资源</b> <code>04_资源/</code><small>只是感兴趣</small></div></div>
+  <div class="no-arrow"><span>没有 ↓</span></div>
+  <div class="q"><div class="ask">④ 都不是，或已经做完</div><div class="yes">→</div>
+    <div class="dest" style="--c:var(--todo);--soft:var(--card)"><b>存档</b> <code>05_存档/</code><small>按原来的小类放（如 <code>文章/</code>），需要时搜</small></div></div>
+  <p class="note" style="margin-top:14px">拿不准 → <code>00_收件箱/</code>，每周清一次。</p>
+</div>
+
+<h3>厨房比喻：离行动越近，越占注意力</h3>
+<div class="kitchen">
+  <div class="kc" style="--c:var(--dev)"><div class="e">🍳</div><b>项目</b><div class="p">炉上的锅</div><div class="p">最急</div><div class="heat"><i style="width:100%"></i></div></div>
+  <div class="kc" style="--c:var(--ops)"><div class="e">🧊</div><b>领域</b><div class="p">冰箱</div><div class="p">次之</div><div class="heat"><i style="width:70%"></i></div></div>
+  <div class="kc" style="--c:var(--kb)"><div class="e">🥫</div><b>资源</b><div class="p">食品柜</div><div class="p">看场景</div><div class="heat"><i style="width:40%"></i></div></div>
+  <div class="kc" style="--c:var(--todo)"><div class="e">❄️</div><b>存档</b><div class="p">冰柜</div><div class="p">休眠</div><div class="heat"><i style="width:10%"></i></div></div>
+  <div class="kc" style="--c:var(--write)"><div class="e">🛍️</div><b>收件箱</b><div class="p">刚买回来的袋子</div><div class="p">每周清一次</div><div class="heat"><i style="width:55%"></i></div></div>
+</div>
+
+<div class="grid g2" style="margin-top:14px">
+  <div class="card"><b>领域和资源的区别：有没有标准</b>
+    <div class="grid g2" style="gap:10px;margin-top:8px">
+      <div class="blk" style="--c:var(--ops);--soft:var(--ops-soft)"><b>领域</b><div class="d">没有终点，有要守住的水平。如开发规范、定位、写作。</div></div>
+      <div class="blk" style="--c:var(--kb);--soft:var(--kb-soft)"><b>资源</b><div class="d">只是感兴趣，以后可能用。</div></div>
+    </div></div>
+  <div class="card"><b>笔记随行动搬家</b>
+    <p style="margin:8px 0 0">项目做完，整包挪进存档，不在原处留副本。</p>
+    <p class="note">项目 → 存档：<code>02_项目/定位写作/某篇/</code> → <code>05_存档/文章/某篇/</code></p></div>
+</div>
+
+<h3>PARA 之外单独分区的三块</h3>
+<div class="grid g3">
+  <div class="card"><code>01_skill/</code><p class="note">给 agent 执行。本库只公开 workbench，见 <code>01_skill/AGENTS.md</code>；安装规则见根目录 <code>AGENTS.md</code>。</p></div>
+  <div class="card"><code>02_project/</code><p class="note">各自有 git 的代码仓库，服务和需求状态以 workbench 为准。</p></div>
+  <div class="card"><code>本机密钥目录/</code><p class="note">口令、私钥、证书；项目原位置只留软链接。</p></div>
+</div>
+<p class="note">分区清单以根目录 <code>AGENTS.md</code> 的分区表为准。</p>
+
+<!-- 5 -->
+<h2><span class="no">5</span>写作也用同一套问法</h2>
+<p class="lead">原来的写作知识库已并进本库，没有第二套目录和规则。换一个领域，归位问题不需要重做。</p>
+<div class="card">
+<table>
+  <tr><th>写作里的东西</th><th>PARA</th><th>放哪</th></tr>
+  <tr><td>正在写的作品</td><td>项目</td><td><code>02_项目/定位写作/</code></td></tr>
+  <tr><td>定位</td><td>领域</td><td><code>03_领域/IP建设/定位/</code></td></tr>
+  <tr><td>写作规范、半熟素材、复盘</td><td>领域</td><td><code>03_领域/IP建设/写作/</code></td></tr>
+  <tr><td>别人的写作方法</td><td>资源</td><td><code>04_资源/内容创作/</code></td></tr>
+  <tr><td>还没归位的剪藏</td><td>收件箱</td><td><code>00_收件箱/</code></td></tr>
+  <tr><td>发布并复盘完的作品</td><td>存档</td><td><code>05_存档/文章/</code></td></tr>
+</table>
+<p class="note">写文章先读 <code>03_领域/IP建设/写作/AGENTS.md</code>，定选题先读 <code>03_领域/IP建设/定位/AGENTS.md</code>。</p>
+</div>
+
+<!-- 6 -->
+<h2><span class="no">6</span>持久化和安装</h2>
+<div class="grid g2">
+  <div class="card"><b>持久化</b><p style="margin:8px 0 0">本库只留本机，不走 git；整棵目录和指定 MySQL 库按 <code>03_领域/开发/旧电脑同步.md</code> 镜像备份。代码项目各自走自己的 git。</p></div>
+  <div class="card"><b>新机器安装</b><p style="margin:8px 0 0">按 <code>知识库建设/环境搭建.md</code> 安装，skill 软链由 <code>01_skill/script/sync-to-user.sh</code> 装上。</p>
+    <div class="two" style="margin-top:10px">
+      <div class="blk" style="--c:var(--ops);--soft:var(--ops-soft)"><b>装完有</b><div class="d">目录结构、<code>AGENTS.md</code>、skill、工作台代码</div></div>
+      <div class="blk" style="--c:var(--todo);--soft:var(--card)"><b>装完没有</b><div class="d">原机器的已确认经验、对话、密码证书；每台机器自己建 <code>db_workbench</code>，从头积累</div></div>
+    </div></div>
+</div>
+
+<p class="note" style="margin-top:28px"><a href="超级个体工作台总纲.html">返回总纲</a></p>
+
+</main>
+</body>
+</html>

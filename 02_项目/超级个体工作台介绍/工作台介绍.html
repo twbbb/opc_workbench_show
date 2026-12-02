@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作台介绍 · workbench</title>
+<style>
+  :root{
+    --bg:#f7f6f2; --card:#fff; --ink:#1f2328; --muted:#6b7280; --line:#e5e2da;
+    --dev:#2f6fde; --dev-soft:#e8f0fd;
+    --ops:#0f9d78; --ops-soft:#e3f5ef;
+    --write:#d9822b; --write-soft:#fbefe1;
+    --kb:#7a5af5; --kb-soft:#efeafe;
+    --red:#d64545; --red-soft:#fbe7e7;
+    --todo:#9ca3af;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#14161a; --card:#1d2026; --ink:#e6e6e6; --muted:#9aa1ab; --line:#2d3139;
+      --dev-soft:#1c2a44; --ops-soft:#16302a; --write-soft:#352717; --kb-soft:#272040; --red-soft:#3a1f1f; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+  main{max-width:1080px;margin:0 auto;padding:28px 20px 80px}
+  .back{font-size:14px;text-decoration:none}
+  h1{font-size:32px;margin:12px 0 8px;letter-spacing:.5px}
+  h2{font-size:22px;margin:56px 0 6px;display:flex;align-items:center;gap:10px}
+  h2 .no{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--ink);color:var(--bg);font-size:15px}
+  h3{font-size:16px;margin:28px 0 10px}
+  p.lead{color:var(--muted);margin:0 0 14px}
+  code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--line);padding:1px 5px;border-radius:4px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)}
+  @media (max-width:820px){ .g2,.g3,.g4{grid-template-columns:1fr} h1{font-size:26px} }
+  .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;font-weight:600}
+  .t-ok{background:var(--ops-soft);color:var(--ops)} .t-try{background:var(--write-soft);color:var(--write)}
+  .t-no{background:var(--line);color:var(--muted)} .t-dev{background:var(--dev-soft);color:var(--dev)}
+  .t-red{background:var(--red-soft);color:var(--red)}
+  .muted{color:var(--muted)}
+  .note{font-size:13px;color:var(--muted);margin-top:8px}
+  a{color:var(--dev)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500}
+  .tablewrap{overflow-x:auto}
+  pre.tree-txt{margin:0;font:13px/1.65 ui-monospace,Menlo,monospace;white-space:pre;overflow:auto}
+  .hl{color:var(--dev);font-weight:700} .hl2{color:var(--ops);font-weight:700} .hl3{color:var(--write);font-weight:700} .dim{color:var(--muted)}
+  .node{border-radius:12px;padding:10px 14px;text-align:center;font-weight:600;border:1.5px solid var(--c,var(--line));background:var(--bg-c,var(--card))}
+  .node small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+
+  /* before/after */
+  .ba{display:grid;grid-template-columns:1fr 60px 1fr;gap:10px;align-items:center}
+  .ba .arrow{font-size:28px;text-align:center;color:var(--muted)}
+  .ba ul{margin:0;padding-left:18px}
+  @media (max-width:820px){.ba{grid-template-columns:1fr}.ba .arrow{transform:rotate(90deg)}}
+
+  /* two blocks model */
+  .model{display:grid;grid-template-columns:1fr 160px 1fr;gap:14px;align-items:center}
+  .model .mid{text-align:center}
+  @media (max-width:820px){.model{grid-template-columns:1fr}}
+  .blk{border-radius:14px;padding:14px 16px;border:1.5px solid var(--c);background:var(--soft)}
+  .blk b{color:var(--c)}
+
+  /* matrix */
+  .matrix td,.matrix th{text-align:center}
+  .matrix td:first-child,.matrix th:first-child{text-align:left;font-weight:600}
+  .y{color:var(--ops);font-weight:700}
+  .p{font-size:12px;color:var(--muted)}
+  .x{color:var(--line)}
+
+  /* flow */
+  .flow{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
+  .flow .st{flex:1;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;position:relative}
+  .flow .st .i{font-size:12px;color:var(--dev);font-weight:700}
+  .flow .st b{display:block;margin:2px 0 4px}
+  .flow .st .s{font-size:13px;color:var(--muted);line-height:1.55}
+  .flow .st.bad{border-color:var(--red)} .flow .st.bad .i{color:var(--red)}
+  .flow .ar{align-self:center;color:var(--muted);font-size:20px}
+  @media (max-width:820px){.flow{flex-direction:column}.flow .ar{transform:rotate(90deg);text-align:center}}
+
+  /* scenes list */
+  .scen{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  @media (max-width:900px){.scen{grid-template-columns:1fr}}
+  .scen .card{padding:14px 16px}
+  .scen .num{font:700 13px ui-monospace,Menlo,monospace;color:var(--dev)}
+  .scen h4{margin:2px 0 6px;font-size:15px}
+  .scen .s{font-size:13px;color:var(--muted)}
+  .scen .cmds{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px}
+  .scen .cmds code{font-size:11.5px}
+  .scen .card.warn{border-color:var(--write)}
+
+  details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 16px;margin-top:10px}
+  details summary{cursor:pointer;font-weight:600}
+  details[open] summary{margin-bottom:8px}
+
+  .term{background:#1b1e24;color:#d7dae0;border-radius:12px;padding:14px 16px;font:13px/1.7 ui-monospace,Menlo,monospace;overflow:auto;white-space:pre}
+  .term .c{color:#7f8a99}
+  .entry{text-align:center}
+  .entry .big{font-size:22px}
+  svg text{font-family:inherit}
+  figure.shot{margin:16px 0 8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}
+  figure.shot img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid var(--line)}
+  figure.shot figcaption{font-size:13px;color:var(--muted);padding:8px 4px 2px}
+  figure.shot figcaption b{color:var(--ink)}
+  .shots2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media (max-width:820px){.shots2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+
+<a class="back" href="超级个体工作台总纲.html">← 返回总纲</a>
+<h1>工作台 workbench</h1>
+<p class="lead">装在 Mac 上的小应用，管所有个人项目的服务：在哪台机器、本机能不能跑、线上是哪一版、怎么发布、出问题怎么查。干活留下的对话、经验、需求也收在这里。人用网页点，agent 用命令 <code>workbench</code> 调，两边做的事一样。</p>
+<div class="grid g3">
+  <div class="card"><span class="tag t-dev">定位</span><p style="margin:6px 0 0">四块组成里的<b>中枢</b>，承载开发场景的数据模型：以项目承载产品。写作场景暂不接入。</p></div>
+  <div class="card"><span class="tag t-no">代码</span><p style="margin:6px 0 0"><code>02_project/dev_env/deploy</code><br>仓库 twbbb/workbench</p></div>
+  <div class="card"><span class="tag t-ok">一条规矩</span><p style="margin:6px 0 0"><b>先定位到服务，再看或动它的服务信息。</b>首页不会变成一次全量线上巡检。</p></div>
+</div>
+
+<!-- ============ 解决什么 ============ -->
+<h2><span class="no">1</span>它解决了什么</h2>
+<div class="card ba">
+  <div>
+    <b class="muted">没有工作台之前</b>
+    <ul>
+      <li>本机调服务：记启动命令、配置、端口，手动起网关和登录服务</li>
+      <li>发布：每个项目一个脚本，参数各异；失败了不知道哪几台换上了新版</li>
+      <li>线上报错：先想起日志主题、监控名，再分别上网页查</li>
+      <li>agent 帮忙：它不知道这些，每次翻目录、问人</li>
+    </ul>
+  </div>
+  <div class="arrow">→</div>
+  <div>
+    <b style="color:var(--dev)">现在</b>
+    <p style="margin:6px 0 0">服务信息<b>登记一次</b>。之后不管人还是 agent，先按名字找到服务，再对它做事。</p>
+    <p class="note">身份一律用目录：项目 key = 目录；服务 key = <code>项目目录/服务名</code>，没有另起的短名。</p>
+  </div>
+</div>
+
+<h3>真实页面：个人项目总览</h3>
+<figure class="shot"><a href="assets/wb-personal.png" target="_blank"><img src="assets/wb-personal.png" alt="<b>个人页</b>：按项目分组，项目下每个服务一张卡，列出节点、机器、探活、端口、和线上比是否落后；右侧按钮就是本机启动、新建分支、发布、监控、日志。点图看大图。" loading="lazy"></a><figcaption><b>个人页</b>：按项目分组，项目下每个服务一张卡，列出节点、机器、探活、端口、和线上比是否落后；右侧按钮就是本机启动、新建分支、发布、监控、日志。点图看大图。</figcaption></figure>
+<!-- ============ 业务模型 ============ -->
+<h2><span class="no">2</span>业务模型：两大块，靠「项目」连起来</h2>
+<p class="lead">管服务 + 攒经验，都挂在项目上。另有计划任务，不挂项目。</p>
+
+<div class="model">
+  <div class="blk" style="--c:var(--dev);--soft:var(--dev-soft)">
+    <b>管服务</b>
+<pre class="tree-txt" style="margin-top:8px"><span class="hl2">服务</span> <span class="dim">Go/静态站/小程序/脚本/只看</span>
+├─ 节点 ── 节点变量 <span class="dim">在某台机器、某地域</span>
+├─ 本机配置 · 线上配置
+├─ 本机进程 <span class="dim">本机启动后才有</span>
+├─ 运维关联 <span class="dim">监控/机器/日志/库/Redis</span>
+├─ 分支记录
+└─ 操作记录里属于它的步骤</pre>
+  </div>
+  <div class="mid">
+    <div class="node" style="--c:var(--ink)">项目<small><code>02_project</code> 下的目录<br>个人 / 公司<br>跟进中 / 归档中</small></div>
+  </div>
+  <div class="blk" style="--c:var(--write);--soft:var(--write-soft)">
+    <b>攒经验</b>
+<pre class="tree-txt" style="margin-top:8px"><span class="hl3">需求</span> <span class="dim">聚合：设计文档、对话、经验、操作记录</span>
+<span class="hl3">对话</span> <span class="dim">一段最多归 3 个项目</span>
+<span class="hl3">经验</span> <span class="dim">归一个项目，或归「公共」</span></pre>
+    <p class="note">发布时注明属于哪个需求，就进了需求的发布记录；不注明不挂，工作台不猜。拉分支带需求目录名，分支也关联到需求。</p>
+  </div>
+</div>
+<div class="card" style="margin-top:14px;font-size:14px">
+  <b>全局能力</b>（不挂项目）：整套发布 · 操作记录 · 全量拉取/推送 · 密钥表 · 全局设置 · 计划任务 &nbsp;|&nbsp; <b>基础设施</b>：地域 ── 机器
+  <p class="note">项目是组织边界，不是 git 仓库边界：项目目录可以不是仓库，项目下几个服务也可以各是一个仓库（如 shop 下小程序、H5、后台三个服务）。项目要登记才算。</p>
+</div>
+
+<h3>服务类型决定能做什么</h3>
+<div class="card tablewrap">
+<table class="matrix">
+  <tr><th>服务类型</th><th>本机启动</th><th>发布</th><th>发配置</th><th>重启 / 回滚</th><th>线上状态</th></tr>
+  <tr><td>Go 服务</td><td class="y">✓</td><td class="p">换二进制、逐节点探活</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+  <tr><td>静态站</td><td class="x">—</td><td class="p">按节点登记的发布命令</td><td class="x">—</td><td class="x">—</td><td class="p">探活地址</td></tr>
+  <tr><td>小程序</td><td class="x">—</td><td class="p">本机构建、上传开发版</td><td class="x">—</td><td class="x">—</td><td class="x">—</td></tr>
+  <tr><td>脚本</td><td class="x">—</td><td class="p">调仓库里的脚本</td><td class="x">—</td><td class="p">调脚本</td><td class="p">探活地址</td></tr>
+  <tr><td>只看</td><td class="x">—</td><td class="x">—</td><td class="x">—</td><td class="x">—</td><td class="p">只给对外地址和一条命令</td></tr>
+</table>
+<p class="note">节点 = 服务在某台机器上的一份。地域：gz 广州、gg 硅谷；wx 代表微信，下面没机器，给小程序用，不参与整套发布。</p>
+</div>
+
+<h3>会改线上的事都是「操作」，每次留一条操作记录</h3>
+<div class="grid g3">
+  <div class="card"><span class="tag t-dev">一个服务 · 全部节点</span><p style="margin:6px 0 0"><b>发布</b>：先同步代码，再逐节点换新版<br><b>发配置</b>：只换线上配置并重启</p></div>
+  <div class="card"><span class="tag t-dev">一个节点</span><p style="margin:6px 0 0"><b>重启</b>：现有版本重新起来<br><b>回滚</b>：和上一版互换</p></div>
+  <div class="card"><span class="tag t-dev">一个地域 / 环境</span><p style="margin:6px 0 0"><b>整套发布</b>：按登记顺序逐个发，被调用的在前<br><b>快速发布</b>：公司服务本机编好换进测试环境</p></div>
+</div>
+<p class="note">本机启动不算操作：起的是一直挂着的进程，不进操作记录，不占发布锁。同一服务各节点线上版本不同 = <b>版本不一致</b>，通常是发布中途失败留下的。</p>
+
+<figure class="shot"><a href="assets/操作记录页.png" target="_blank"><img src="assets/操作记录页.png" alt="<b>操作记录页</b>：每次发布、发配置、重启、回滚、快速发布一行，记下结果、提交、耗时和发布前人工确认过的事。" loading="lazy"></a><figcaption><b>操作记录页</b>：每次发布、发配置、重启、回滚、快速发布一行，记下结果、提交、耗时和发布前人工确认过的事。</figcaption></figure>
+<h3>经验的状态：只有「已确认」才算数</h3>
+<div class="card">
+  <svg viewBox="0 0 760 170" width="100%" role="img" aria-label="经验状态机">
+    <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>
+    <g font-size="14" text-anchor="middle">
+      <rect x="20" y="40" width="130" height="50" rx="12" fill="var(--write-soft)" stroke="var(--write)"/><text x="85" y="70" fill="var(--ink)" font-weight="700">待确认</text>
+      <rect x="310" y="40" width="130" height="50" rx="12" fill="var(--ops-soft)" stroke="var(--ops)" stroke-width="2"/><text x="375" y="70" fill="var(--ink)" font-weight="700">已确认</text>
+      <rect x="600" y="40" width="130" height="50" rx="12" fill="var(--red-soft)" stroke="var(--red)"/><text x="665" y="70" fill="var(--ink)" font-weight="700">冲突</text>
+      <rect x="20" y="120" width="130" height="40" rx="12" fill="var(--card)" stroke="var(--line)"/><text x="85" y="145" fill="var(--muted)">已忽略</text>
+    </g>
+    <g stroke="var(--muted)" stroke-width="2" fill="none" marker-end="url(#a)">
+      <line x1="150" y1="65" x2="306" y2="65"/>
+      <line x1="440" y1="65" x2="596" y2="65"/>
+      <line x1="85" y1="90" x2="85" y2="116"/>
+      <path d="M665 90 C665 150 420 150 395 94"/>
+    </g>
+    <g font-size="12" fill="var(--muted)" text-anchor="middle">
+      <text x="228" y="56">人点确认</text>
+      <text x="518" y="56">经验整理发现矛盾/重复</text>
+      <text x="118" y="108">忽略</text>
+      <text x="540" y="140">人改好再确认，或忽略</text>
+    </g>
+  </svg>
+  <p class="note">只把<b>新确认的那条</b>标成冲突，老的不动。对外查询只返回已确认的。经验类型：隐藏约束 · 数据链路 · 术语指引。</p>
+</div>
+
+<details>
+  <summary>速查：几个词</summary>
+  <div class="tablewrap"><table>
+    <tr><th>词</th><th>意思</th><th>例子</th></tr>
+    <tr><td>项目</td><td><code>02_project</code> 下的一个目录</td><td><code>common_server</code>、<code>mini/vision</code></td></tr>
+    <tr><td>服务</td><td>项目里能单独跑、单独发布的一个东西，五类</td><td>网关、视力本后台</td></tr>
+    <tr><td>服务 key</td><td>「项目/服务名」，所有操作都用它</td><td><code>common_server/gateway</code></td></tr>
+    <tr><td>节点</td><td>服务在某台机器上跑的一份</td><td>广州机器上的 <code>gateway-1</code></td></tr>
+    <tr><td>本机配置</td><td>Mac 上跑用的，在服务的 <code>config/local/</code></td><td></td></tr>
+    <tr><td>线上配置</td><td>节点上用的，跟代码一起提交，密码只写变量名</td><td><code>${某个密钥名}</code></td></tr>
+    <tr><td>密钥表</td><td>变量名对应的真实值，只在 Mac 本机库</td><td></td></tr>
+    <tr><td>运维关联</td><td>查线上要用的：监控名、机器、日志主题、库、Redis</td><td></td></tr>
+  </table></div>
+</details>
+
+<h3>真实页面：攒经验这一块</h3>
+<figure class="shot"><a href="assets/对话页.png" target="_blank"><img src="assets/对话页.png" alt="<b>对话页</b>：后台自动读 Cursor 对话，写两三句描述，归到项目、关联到需求；没归上的标「未归属」，可以手动改。" loading="lazy"></a><figcaption><b>对话页</b>：后台自动读 Cursor 对话，写两三句描述，归到项目、关联到需求；没归上的标「未归属」，可以手动改。</figcaption></figure>
+<div class="shots2">
+<figure class="shot"><a href="assets/wb-experiences.png" target="_blank"><img src="assets/wb-experiences.png" alt="<b>经验页</b>：每条经验拆成结论、做法、原因、场景，标出类型和归属；待确认、冲突、已确认分开数，人点确认才生效。" loading="lazy"></a><figcaption><b>经验页</b>：每条经验拆成结论、做法、原因、场景，标出类型和归属；待确认、冲突、已确认分开数，人点确认才生效。</figcaption></figure>
+<figure class="shot"><a href="assets/wb-requirements.png" target="_blank"><img src="assets/wb-requirements.png" alt="<b>需求页</b>：按 <code>.scratch</code> 目录和分支自动生成需求，聚合文档、对话、经验、发布的数量，一张卡看全。" loading="lazy"></a><figcaption><b>需求页</b>：按 <code>.scratch</code> 目录和分支自动生成需求，聚合文档、对话、经验、发布的数量，一张卡看全。</figcaption></figure>
+</div>
+<!-- ============ 能做什么 ============ -->
+<h2><span class="no">3</span>它能做什么：按干活顺序</h2>
+<div class="scen">
+  <div class="card"><div class="num">01</div><h4>登记一个新服务</h4><div class="s">依次登记项目、服务、节点；让工作台分空闲端口；最后登记日志主题和监控名。写库立即生效。顺序见 workbench 登记。</div>
+    <div class="cmds"><code>save_project</code><code>save_service</code><code>save_node</code><code>allocate_ports</code><code>save_ops_link</code></div></div>
+  <div class="card"><div class="num">02</div><h4>找到服务、看现状</h4><div class="s">关键词搜到 key，再看详情。线上状态会登到每台机器读版本文件：每节点跑哪次提交、还有哪些没发。</div>
+    <div class="cmds"><code>search_service</code><code>get_service</code><code>get_status</code></div></div>
+  <div class="card"><div class="num">03</div><h4>Mac 上跑起来</h4><div class="s">用本机配置编译启动；在跑就先停再起，改完代码再执行一次就是重启。页面可「GoLand 打开」打断点。</div>
+    <div class="cmds"><code>start_local</code><code>stop_local</code></div></div>
+  <div class="card"><div class="num">04</div><h4>小程序打到本机</h4><div class="s">本机分流：起了的服务进本机，其余照常走线上。源码不改，手机微信不受影响。（见下图）</div></div>
+  <div class="card"><div class="num">05</div><h4>拉分支</h4><div class="s">从最新 master 拉分支并推上去，可带需求目录名。页面能用 Sourcetree 打开。</div>
+    <div class="cmds"><code>new_branch</code></div></div>
+  <div class="card"><div class="num">06</div><h4>改线上配置</h4><div class="s">读原文 → 整份写回仓库 → 发配置。发到节点时才把变量换成密钥真实值；缺变量在动第一个节点前就报错。</div>
+    <div class="cmds"><code>list_configs</code><code>get_config</code><code>save_config</code><code>deploy_config</code></div></div>
+  <div class="card warn"><div class="num" style="color:var(--write)">07</div><h4>发布、重启、回滚</h4><div class="s">逐节点换、失败换回（见下图）。<b>改线上的操作 agent 都要先问人。</b></div>
+    <div class="cmds"><code>deploy</code><code>deploy_region</code><code>restart</code><code>rollback</code><code>get_run</code></div></div>
+  <div class="card"><div class="num">08</div><h4>线上出问题</h4><div class="s">监控日志库都在内网，工作台带证书经运维台只读查。监控资源最多 7 天、日志 30 天，只查广州。</div>
+    <div class="cmds"><code>get_ops</code><code>apm_mult_analy</code><code>search_logs</code><code>db_query</code></div></div>
+  <div class="card"><div class="num">09</div><h4>把经验留下来</h4><div class="s">每 2 小时读新 Cursor 对话 → 写描述、归项目 → 提候选经验（一段通常 0 条，最多 5 条）→ 人确认 → 查冲突。</div>
+    <div class="cmds"><code>list_experiences</code></div></div>
+  <div class="card"><div class="num">10</div><h4>回看一个需求</h4><div class="s">每半小时同步 <code>.scratch/</code>，把设计文档、测试结论、对话、经验、发布记录聚到一起。</div>
+    <div class="cmds"><code>list_requirements</code><code>get_requirement</code></div></div>
+  <div class="card"><div class="num">11</div><h4>公司服务</h4><div class="s">只拉分支、本机启动、快速发布到测试环境，线上不归工作台管。</div>
+    <div class="cmds"><code>get_company_status</code><code>kuai_deploy</code></div></div>
+  <div class="card"><div class="num">12</div><h4>计划任务</h4><div class="s">按 6 段 cron 在本机跑 python/shell，独立进程执行，每条只留最近 50 次记录；休眠错过不补跑。只在页面管，不在 55 个命令里。</div></div>
+</div>
+
+<h3>04 · 本机分流：小程序怎么打到本机</h3>
+<div class="card">
+  <svg viewBox="0 0 760 210" width="100%" role="img" aria-label="本机分流">
+    <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--muted)"/></marker></defs>
+    <g font-size="13" text-anchor="middle">
+      <rect x="10" y="80" width="140" height="50" rx="12" fill="var(--card)" stroke="var(--line)"/><text x="80" y="102" fill="var(--ink)" font-weight="700">开发者工具里的小程序</text><text x="80" y="120" fill="var(--muted)" font-size="11">写死线上域名</text>
+      <rect x="220" y="80" width="150" height="50" rx="12" fill="var(--dev-soft)" stroke="var(--dev)" stroke-width="2"/><text x="295" y="102" fill="var(--ink)" font-weight="700">工作台</text><text x="295" y="120" fill="var(--muted)" font-size="11">Mac 把域名指到本机</text>
+      <rect x="470" y="20" width="270" height="50" rx="12" fill="var(--ops-soft)" stroke="var(--ops)"/><text x="605" y="42" fill="var(--ink)" font-weight="700">本机网关 → 本机服务</text><text x="605" y="60" fill="var(--muted)" font-size="11">如 /api/vision/* ，vision 正在本机跑</text>
+      <rect x="470" y="140" width="270" height="50" rx="12" fill="var(--card)" stroke="var(--line)"/><text x="605" y="162" fill="var(--ink)" font-weight="700">原样转回线上</text><text x="605" y="180" fill="var(--muted)" font-size="11">没在本机起的服务</text>
+    </g>
+    <g stroke="var(--muted)" stroke-width="2" fill="none" marker-end="url(#b)">
+      <line x1="150" y1="105" x2="216" y2="105"/>
+      <path d="M370 95 C420 95 420 45 466 45"/>
+      <path d="M370 115 C420 115 420 165 466 165"/>
+    </g>
+    <g font-size="12" fill="var(--muted)" text-anchor="middle"><text x="410" y="40">本机起了</text><text x="410" y="180">没起</text></g>
+  </svg>
+  <p class="note">本机起服务时自动挂上，停掉时自动摘除。手机上的微信不经过这台 Mac，不受影响。</p>
+</div>
+
+<h3>07 · 一次发布做什么</h3>
+<div class="flow">
+  <div class="st"><div class="i">1</div><b>代码收进 master</b><div class="s">提交、合进 master、推送。线上跑的一定是 master 上有的代码</div></div>
+  <div class="ar">→</div>
+  <div class="st"><div class="i">2</div><b>测试、编译</b><div class="s">发布前跑测试</div></div>
+  <div class="ar">→</div>
+  <div class="st"><div class="i">3</div><b>逐个节点换</b><div class="s">传新版、旧版留备份、重启、检查能否响应</div></div>
+  <div class="ar">→</div>
+  <div class="st bad"><div class="i">4</div><b>不响应就换回</b><div class="s">该节点回到旧版本</div></div>
+</div>
+<p class="note">工作台另起独立进程执行发布，自己只记进度，<b>工作台中途重启发布照样跑完</b>。发起后立刻拿到记录编号，用 <code>get_run</code> 查结果；中途可暂停、继续、停止。</p>
+
+<figure class="shot"><a href="assets/wb-service.png" target="_blank"><img src="assets/wb-service.png" alt="<b>展开一个服务</b>：各节点线上版本和状态、终端 / 重启 / 回滚按钮、本机进程和日志位置、待发布提交、线上配置文件、这个服务最近的操作。" loading="lazy"></a><figcaption><b>展开一个服务</b>：各节点线上版本和状态、终端 / 重启 / 回滚按钮、本机进程和日志位置、待发布提交、线上配置文件、这个服务最近的操作。</figcaption></figure>
+<h3>08 · 线上排查顺序</h3>
+<div class="flow">
+  <div class="st"><b>哪个接口失败多</b><div class="s"><code>apm_mult_analy</code></div></div><div class="ar">→</div>
+  <div class="st"><b>什么错误码、是否某个节点</b><div class="s">按维度拆</div></div><div class="ar">→</div>
+  <div class="st"><b>从几点开始</b><div class="s"><code>apm_trend_analy</code></div></div><div class="ar">→</div>
+  <div class="st"><b>拿 requestId 搜日志</b><div class="s"><code>search_logs</code></div></div><div class="ar">→</div>
+  <div class="st"><b>必要时查库</b><div class="s"><code>db_query</code> 只读</div></div>
+</div>
+
+<details>
+  <summary>全部命令分组（55 个，以 <code>workbench list</code> 为准）</summary>
+  <div class="tablewrap"><table>
+    <tr><th>场景</th><th>命令</th></tr>
+    <tr><td>登记</td><td><code>save_project</code> <code>save_service</code> <code>save_node</code>（及 <code>delete_*</code>）<code>allocate_ports</code> <code>set_node_var</code> <code>set_service_env</code> <code>save_service_extension</code> <code>save_ops_link</code> <code>set_region_order</code> <code>get_registry</code> <code>export_catalog</code></td></tr>
+    <tr><td>查找与状态</td><td><code>search_service</code> <code>list_projects</code> <code>get_service</code> <code>get_status</code></td></tr>
+    <tr><td>本机</td><td><code>start_local</code> <code>stop_local</code></td></tr>
+    <tr><td>分支</td><td><code>new_branch</code></td></tr>
+    <tr><td>配置</td><td><code>list_configs</code> <code>get_config</code> <code>save_config</code> <code>deploy_config</code></td></tr>
+    <tr><td>发布</td><td><code>deploy</code> <code>deploy_region</code> <code>restart</code> <code>rollback</code> <code>list_runs</code> <code>get_run</code></td></tr>
+    <tr><td>排障</td><td><code>get_ops</code> <code>get_apm_dims</code> <code>apm_mult_analy</code> <code>apm_trend_analy</code> <code>host_mult_analy</code> <code>host_trend_analy</code> <code>db_mult_analy</code> <code>db_trend_analy</code> <code>redis_mult_analy</code> <code>redis_trend_analy</code> <code>search_logs</code> <code>db_query</code> <code>redis_query</code></td></tr>
+    <tr><td>经验与需求</td><td><code>list_experiences</code> <code>list_requirements</code> <code>get_requirement</code></td></tr>
+    <tr><td>公司服务</td><td><code>get_company_status</code> <code>kuai_deploy</code></td></tr>
+  </table></div>
+</details>
+
+<!-- ============ 怎么用 ============ -->
+<h2><span class="no">4</span>怎么用：三个入口，同一套代码</h2>
+<div class="grid g3">
+  <div class="card entry"><div class="big">🖥️</div><b>页面</b><p class="note"><code>127.0.0.1:8888</code> 或 Dock「工作台」，登录 Mac 后自动启动。顶栏：公司 · 个人 · 需求 · 对话 · 经验 · 操作记录 · 计划任务</p></div>
+  <div class="card entry" style="border-color:var(--dev)"><div class="big">⌨️</div><b>命令行</b> <span class="tag t-dev">agent 用这个</span><p class="note">各家 agent 工具共用一条命令；用到哪个看哪个的 help，上下文不预先塞满 55 个工具定义</p></div>
+  <div class="card entry"><div class="big">🔌</div><b>MCP</b><p class="note"><code>127.0.0.1:8888/mcp</code>，只接本机请求。命令行是 MCP 的一层包装，55 个一一对应；工具说明里写了下一步调什么</p></div>
+</div>
+<div class="term" style="margin-top:14px"><span class="c"># 发现与帮助</span>
+workbench list                              <span class="c"># 全部 55 个命令</span>
+workbench help search_service               <span class="c"># 看参数</span>
+
+<span class="c"># 发布并等结果</span>
+workbench get_status --key mini/vision/vision_server
+workbench deploy --key mini/vision/vision_server --message "提交说明"
+workbench get_run --id &lt;返回的编号&gt; --wait_seconds 300
+
+<span class="c"># 传参规矩：参数名同 help；枚举写名字；列表/对象写 JSON；</span>
+<span class="c"># 长内容 --content @file:/tmp/app.yaml；长结果 --out /tmp/result.json</span></div>
+
+<!-- ============ 表 ============ -->
+<h2><span class="no">5</span>数据存在哪：<code style="font-size:18px">db_workbench</code> 32 张表</h2>
+<p class="lead">全在 Mac 本机 MySQL，不在任何线上机器。建库脚本 <code>sql/schema.sql</code>，与本机库一致。行数是 2026-11-28 的大概值。</p>
+
+<div class="grid g4">
+  <div class="card"><span class="tag t-dev">清单</span><p class="note" style="color:var(--ink)"><code>t_region</code> 3 · <code>t_machine</code> 4 · <code>t_project</code> 25 · <code>t_service</code> 42 · <code>t_service_node</code> 27 · 节点变量 · 环境变量 · 发布顺序 · 设置 · 6 张类型扩展表</p></div>
+  <div class="card"><span class="tag t-red">查线上与密钥</span><p class="note" style="color:var(--ink)"><code>t_service_ops</code> 30 · <code>t_secret</code> 24<br>真实值只在 <code>t_secret</code>，页面和命令只显示变量名</p></div>
+  <div class="card"><span class="tag t-try">发布记录</span><p class="note" style="color:var(--ink)"><code>t_run</code> 137 → <code>t_run_step</code> 289 → <code>t_run_node</code> 281 · <code>t_run_check</code> · <code>t_run_log</code> 8495</p></div>
+  <div class="card"><span class="tag t-no">分支</span><p class="note" style="color:var(--ink)"><code>t_branch</code> 2</p></div>
+  <div class="card"><span class="tag t-ok">对话与经验</span><p class="note" style="color:var(--ink)"><code>t_conversation</code> 440 · <code>t_conversation_project</code> 477 · <code>t_conversation_round</code> 168 · <code>t_experience</code> 14</p></div>
+  <div class="card"><span class="tag t-ok">需求</span><p class="note" style="color:var(--ink)"><code>t_requirement</code> 60 · <code>t_conversation_requirement</code> 163</p></div>
+  <div class="card"><span class="tag t-no">计划任务</span><p class="note" style="color:var(--ink)"><code>t_plan_task</code> 1 · <code>t_plan_task_run</code> 52<br>不挂项目，与其他表无关联</p></div>
+  <div class="card" style="border-style:dashed"><span class="tag t-no">设计了还没建</span><p class="note">「项目类别」表（ADR 0017）：「项目 = 产品，包含哪些前后端服务」这层归属的落点</p></div>
+</div>
+
+<h3>表之间怎么连</h3>
+<div class="card">
+<pre class="tree-txt"><span class="hl">t_project</span> ─┬─ <span class="hl2">t_service</span> ─┬─ t_service_node ── t_service_node_var
+            │             ├─ t_service_go / static / mini / script / view / company
+            │             ├─ t_service_env · t_service_ops · t_branch · t_region_order
+            ├─ <span class="hl3">t_requirement</span> ─┬─ t_conversation_requirement ── t_conversation
+            │                 ├─ t_run          <span class="dim">发布挂到需求</span>
+            │                 └─ t_experience   <span class="dim">经验挂到需求</span>
+            ├─ t_conversation_project ── t_conversation
+            └─ t_experience   <span class="dim">归到项目，0 = 通用</span>
+
+t_run ─┬─ t_run_step ── t_run_node
+       ├─ t_run_check
+       └─ t_run_log
+
+t_plan_task ── t_plan_task_run</pre>
+<p class="note">服务、节点用自增 ID 关联，对外一律用服务 key；项目目录改了只改 <code>t_project</code> 一行。<code>t_run_step</code> 同时存服务 ID 和当时的 key，服务改名或删掉老记录照样看得懂。枚举 0 = 未知。</p>
+</div>
+
+<details>
+  <summary>一条经验的字段，就是它的写法</summary>
+  <div class="tablewrap"><table>
+    <tr><th>字段</th><th>写什么</th></tr>
+    <tr><td><code>f_type</code></td><td>隐藏约束、数据链路、术语指引</td></tr>
+    <tr><td><code>f_project_id</code></td><td>归哪个项目；0 表示通用</td></tr>
+    <tr><td><code>f_when</code></td><td>什么场景适用、什么场景不适用</td></tr>
+    <tr><td><code>f_what</code> / <code>f_why</code></td><td>事实是什么；背后的原因，违反了会怎样</td></tr>
+    <tr><td><code>f_default_action</code></td><td>不知道这条时，默认容易做错的动作</td></tr>
+    <tr><td><code>f_correct_action</code></td><td>应该怎么做</td></tr>
+    <tr><td><code>f_verification</code></td><td>怎么确认还成立：测试名、SQL、日志里的一句话</td></tr>
+    <tr><td><code>f_status</code></td><td>待确认、已确认、已忽略、冲突</td></tr>
+    <tr><td><code>f_conflict_ids</code> / <code>f_conflict_reason</code> / <code>f_checked_at</code> / <code>f_cursor_id</code></td><td>撞上哪几条、为什么；上次通过冲突检查时间；从哪段对话提出来</td></tr>
+  </table></div>
+  <p class="note">「默认错误做法」和「正确做法」分开，是为了 agent 读到时能对上自己正要做的事。</p>
+</details>
+
+<details>
+  <summary>数据边界：哪些能导出、哪些只留本机</summary>
+  <p>清单（地域、机器、项目、服务和服务信息）可以 <code>export_catalog</code> 导出成 SQL 备份；<b>密钥表、对话、经验、需求只留在这台 Mac</b>，不导出、不进任何仓库。</p>
+</details>
+
+<!-- ============ skill & 内部 ============ -->
+<h2><span class="no">6</span>谁在用它，内部怎么搭</h2>
+<div class="grid g2">
+  <div class="card">
+    <h3 style="margin-top:0">哪些 skill 在用它</h3>
+    <table>
+      <tr><td><code>workbench</code></td><td>找服务、看状态、本机起停、拉分支、登记、排障、发布和改线上</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">内部怎么搭</h3>
+<pre class="tree-txt"><span class="hl">workbench.proto</span>  <span class="dim">一份定义</span>
+ ├─ 页面接口   <span class="dim">8888 页面 / 8889 业务服务</span>
+ ├─ MCP 工具   <span class="dim">/mcp</span>
+ └─ 命令行     <span class="dim">再包一层 MCP</span>
+
+service/ → logic/ → repo/  <span class="dim">只能上层调下层</span>
+                     └ 库 · git · 机器 · 运维台</pre>
+    <p class="note">LaunchAgent 登录后拉起。数据：MySQL <code>db_workbench</code>；后台任务锁用本机 Redis；本机进程日志和分流表在 <code>data/local/</code>。后台任务：对话分析、查冲突每 2 小时，需求同步每半小时，计划任务按各自 cron。加功能：改 proto → 生成 → 写逻辑。</p>
+  </div>
+</div>
+
+<p class="note" style="margin-top:40px"><a href="超级个体工作台总纲.html">返回总纲</a></p>
+
+</main>
+</body>
+</html>
