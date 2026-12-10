@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mox 自建域名邮箱实战指南（收信为主 + Nginx 共存 + 避坑手册）</title>
+  <style>
+    :root {
+      --ink: #14201e;
+      --deep: #102824;
+      --paper: #f3f5f1;
+      --panel: #ffffff;
+      --line: #dce4de;
+      --muted: #65736c;
+      --accent: #16785f;
+      --accent-soft: #e3f2ec;
+      --mint: #a8edc8;
+      --warn: #b4690e;
+      --warn-bg: #fff8eb;
+      --danger: #b83b32;
+      --danger-bg: #fff4f2;
+      --code-bg: #13201e;
+      --code-fg: #e7f3ee;
+      --mono: "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #0d221e 0%, #153832 60%, #165548 100%);
+      color: #eef8f3;
+      padding: 40px clamp(18px, 5vw, 56px) 34px;
+    }
+    .hero-inner { max-width: 1060px; margin: 0 auto; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; font-family: var(--mono);
+      background: rgba(168, 237, 200, .14); color: var(--mint);
+      border: 1px solid rgba(168, 237, 200, .28);
+    }
+    .hero h1 { margin: 0 0 10px; font-size: clamp(24px, 3.6vw, 34px); letter-spacing: -.02em; line-height: 1.25; }
+    .hero p { margin: 0; max-width: 760px; color: #c5ded4; font-size: 15px; }
+    .toc {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px;
+      padding-top: 18px; border-top: 1px solid rgba(255,255,255,.12);
+    }
+    .toc a {
+      padding: 6px 12px; border-radius: 7px; font-size: 12.5px;
+      color: #e4f4ed; background: rgba(255,255,255,.08);
+      border: 1px solid rgba(255,255,255,.12);
+      transition: background .15s;
+    }
+    .toc a:hover { background: rgba(168,237,200,.2); text-decoration: none; }
+
+    /* Main layout */
+    .wrap { max-width: 1060px; margin: 0 auto; padding: 26px clamp(16px, 4vw, 40px) 60px; }
+    .section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 24px clamp(18px, 3vw, 28px);
+      margin-bottom: 20px;
+      box-shadow: 0 2px 10px rgba(16, 40, 36, .03);
+    }
+    .sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .sec-head h2 { margin: 0; font-size: 19px; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; }
+    .step-badge {
+      display: inline-grid; place-items: center;
+      min-width: 28px; height: 26px; padding: 0 8px;
+      border-radius: 7px; background: var(--accent-soft); color: var(--accent);
+      font-family: var(--mono); font-size: 12px; font-weight: 700;
+    }
+    .sec-sub { color: var(--muted); font-size: 12.5px; }
+
+    /* Cards & Grids */
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin: 14px 0; }
+    .mini-card {
+      padding: 14px 16px; border-radius: 9px;
+      background: #f8faf8; border: 1px solid var(--line);
+    }
+    .mini-card h3 { margin: 0 0 6px; font-size: 14px; color: var(--deep); }
+    .mini-card p { margin: 0; color: var(--muted); font-size: 13px; }
+
+    /* Callouts */
+    .callout {
+      padding: 12px 15px; border-radius: 8px; margin: 14px 0; font-size: 13px;
+      border-left: 4px solid var(--accent); background: var(--accent-soft); color: #123c31;
+    }
+    .callout.warn { border-left-color: var(--warn); background: var(--warn-bg); color: #693f09; }
+    .callout.danger { border-left-color: var(--danger); background: var(--danger-bg); color: #6c211b; }
+    .callout strong { font-weight: 600; }
+
+    /* Tables */
+    .tbl-wrap { overflow-x: auto; margin: 12px 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #f4f7f5; color: var(--deep); font-weight: 600; white-space: nowrap; }
+    code {
+      font-family: var(--mono); font-size: 12px;
+      background: #edf2ef; color: #12483a; padding: 1px 5px; border-radius: 4px;
+    }
+
+    /* Code blocks */
+    .code-box {
+      position: relative; margin: 12px 0; border-radius: 9px; overflow: hidden;
+      background: var(--code-bg); color: var(--code-fg);
+      border: 1px solid #223834;
+    }
+    .code-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 12px; background: #1a2d2a; color: #9fc2b5;
+      font-family: var(--mono); font-size: 11.5px;
+    }
+    .copy-btn {
+      border: 1px solid rgba(168,237,200,.35); background: rgba(168,237,200,.12);
+      color: var(--mint); border-radius: 5px; padding: 2px 9px;
+      font-size: 11px; cursor: pointer; font-family: var(--sans);
+    }
+    .copy-btn:hover { background: rgba(168,237,200,.24); }
+    pre {
+      margin: 0; padding: 13px 15px; overflow-x: auto;
+      font-family: var(--mono); font-size: 12px; line-height: 1.55; tab-size: 4;
+    }
+
+    /* Architecture SVG */
+    .arch-wrap {
+      overflow-x: auto; padding: 12px 4px 4px;
+      background: #fbfdfb; border: 1px solid var(--line); border-radius: 10px;
+    }
+    .arch-wrap svg { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+
+    /* Pitfalls */
+    .pitfall {
+      display: grid; grid-template-columns: 28px 1fr; gap: 10px;
+      padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px;
+      background: #fcfdfc; margin-bottom: 10px;
+    }
+    .pitfall-num {
+      width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+      background: var(--danger-bg); color: var(--danger);
+      font-family: var(--mono); font-size: 12px; font-weight: 700;
+    }
+    .pitfall h4 { margin: 0 0 4px; font-size: 13.5px; color: var(--deep); }
+    .pitfall p { margin: 0; font-size: 13px; color: var(--muted); }
+
+    /* Checklist */
+    .check-list { list-style: none; padding: 0; margin: 10px 0 0; }
+    .check-list li {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 8px 10px; border-bottom: 1px dashed var(--line); cursor: pointer;
+    }
+    .check-list li:last-child { border-bottom: 0; }
+    .check-list input { margin-top: 4px; accent-color: var(--accent); width: 15px; height: 15px; }
+    .check-list li.done span { color: var(--muted); text-decoration: line-through; }
+
+    .foot { text-align: center; color: var(--muted); font-size: 12px; margin-top: 28px; }
+    @media (max-width: 640px) {
+      .hero { padding: 28px 18px 24px; }
+      .section { padding: 18px 16px; }
+    }
+  </style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-inner">
+    <div class="pill-row">
+      <span class="pill">Mox · Go 单二进制</span>
+      <span class="pill">内存 ~50MB</span>
+      <span class="pill">Nginx 共存</span>
+      <span class="pill">Certbot 自动续期</span>
+      <span class="pill">Catch-all + 多账号</span>
+    </div>
+    <h1>轻量自建域名邮箱实战指南（基于 Mox）</h1>
+    <p>适合「以收邮件为主、支持无限别名防泄漏、偶尔发邮件」的个人 VPS 方案。单二进制零 Docker 依赖，与现有 Nginx 443 服务和平共存，全文已脱敏，替换域名与 IP 即可照抄落地。</p>
+    <nav class="toc">
+      <a href="#arch">架构全景</a>
+      <a href="#step1">1. 前置与 DNS</a>
+      <a href="#step2">2. 编译与配置</a>
+      <a href="#step3">3. systemd 托管</a>
+      <a href="#step4">4. Nginx + 证书</a>
+      <a href="#step5">5. 发信中继</a>
+      <a href="#step6">6. 进阶免密与巡检</a>
+      <a href="#pitfalls">7 大实战避坑</a>
+      <a href="#verify">验收清单</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- 架构全景 -->
+  <section id="arch" class="section">
+    <div class="sec-head">
+      <h2><span class="step-badge">ARCH</span>整体架构与端口分工</h2>
+      <span class="sec-sub">示例域名：<code>mail.example.com</code> ｜ 主机名：<code>mx.example.com</code></span>
+    </div>
+    <div class="arch-wrap">
+      <svg viewBox="0 0 960 330" width="960" height="330" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,PingFang SC,sans-serif">
+        <defs>
+          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#16785f"/>
+          </marker>
+          <marker id="arr-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#b4690e"/>
+          </marker>
+        </defs>
+
+        <!-- 外网侧 -->
+        <rect x="16" y="24" width="190" height="68" rx="10" fill="#eef6f2" stroke="#16785f" stroke-width="1.5"/>
+        <text x="111" y="50" text-anchor="middle" font-size="13" font-weight="700" fill="#102824">外部发件服务器</text>
+        <text x="111" y="70" text-anchor="middle" font-size="11" fill="#50625b">QQ / Gmail / 各网站通知</text>
+
+        <rect x="16" y="126" width="190" height="68" rx="10" fill="#eef6f2" stroke="#16785f" stroke-width="1.5"/>
+        <text x="111" y="152" text-anchor="middle" font-size="13" font-weight="700" fill="#102824">浏览器 / 邮件客户端</text>
+        <text x="111" y="172" text-anchor="middle" font-size="11" fill="#50625b">Webmail / Apple Mail / 手机</text>
+
+        <rect x="16" y="228" width="190" height="68" rx="10" fill="#fff8eb" stroke="#b4690e" stroke-width="1.5"/>
+        <text x="111" y="254" text-anchor="middle" font-size="13" font-weight="700" fill="#693f09">Let's Encrypt (ACME)</text>
+        <text x="111" y="274" text-anchor="middle" font-size="11" fill="#8b5c1c">HTTP-01 自动签发与续期</text>
+
+        <!-- VPS 大框 -->
+        <rect x="260" y="14" width="445" height="300" rx="14" fill="#f7faf8" stroke="#8fb3a5" stroke-width="1.5" stroke-dasharray="6 4"/>
+        <text x="278" y="36" font-size="12" font-weight="700" fill="#16785f">你的 VPS 服务器（mx.example.com → &lt;VPS_IP&gt;）</text>
+
+        <!-- Nginx -->
+        <rect x="282" y="132" width="150" height="162" rx="10" fill="#ffffff" stroke="#16785f" stroke-width="1.5"/>
+        <text x="357" y="156" text-anchor="middle" font-size="13" font-weight="700" fill="#102824">Nginx（已有）</text>
+        <text x="357" y="178" text-anchor="middle" font-size="11" fill="#50625b">443 → 反代 Webmail</text>
+        <text x="357" y="196" text-anchor="middle" font-size="11" fill="#50625b">（可挂 mTLS 门禁）</text>
+        <line x1="298" y1="212" x2="416" y2="212" stroke="#dce4de"/>
+        <text x="357" y="232" text-anchor="middle" font-size="11" fill="#b4690e">80 → /.well-known/</text>
+        <text x="357" y="250" text-anchor="middle" font-size="11" fill="#50625b">Certbot webroot</text>
+        <text x="357" y="274" text-anchor="middle" font-size="10.5" fill="#16785f">deploy-hook 同步证书</text>
+
+        <!-- Mox -->
+        <rect x="478" y="48" width="206" height="246" rx="10" fill="#102824"/>
+        <text x="581" y="74" text-anchor="middle" font-size="14" font-weight="700" fill="#a8edc8">Mox（systemd 托管）</text>
+        <rect x="494" y="88" width="174" height="34" rx="6" fill="#1a3d35"/>
+        <text x="581" y="109" text-anchor="middle" font-size="11.5" fill="#eef8f3">TCP 25 · 入站收信 (STARTTLS)</text>
+        <rect x="494" y="130" width="174" height="34" rx="6" fill="#1a3d35"/>
+        <text x="581" y="151" text-anchor="middle" font-size="11.5" fill="#eef8f3">TCP 993 / 465 · 客户端 TLS</text>
+        <rect x="494" y="172" width="174" height="34" rx="6" fill="#1a3d35"/>
+        <text x="581" y="193" text-anchor="middle" font-size="11.5" fill="#eef8f3">127.0.0.1:18080 · Webmail</text>
+        <rect x="494" y="214" width="174" height="34" rx="6" fill="#253b36"/>
+        <text x="581" y="235" text-anchor="middle" font-size="11.5" fill="#c5ded4">127.0.0.1:18081 · Admin (SSH)</text>
+        <text x="581" y="276" text-anchor="middle" font-size="11" fill="#9fc2b5">多独立账号 + @域 Catch-all</text>
+
+        <!-- 外发中继 -->
+        <rect x="752" y="106" width="192" height="92" rx="10" fill="#fff8eb" stroke="#b4690e" stroke-width="1.5"/>
+        <text x="848" y="132" text-anchor="middle" font-size="13" font-weight="700" fill="#693f09">外部 SMTP 中继（可选）</text>
+        <text x="848" y="152" text-anchor="middle" font-size="11" fill="#8b5c1c">Resend / Brevo / SMTP2GO</text>
+        <text x="848" y="172" text-anchor="middle" font-size="11" fill="#8b5c1c">走 TCP 465 绕开 25 封禁</text>
+
+        <!-- 连线 -->
+        <path d="M 206 58 L 360 58 L 360 105 L 490 105" fill="none" stroke="#16785f" stroke-width="1.8" marker-end="url(#arr)"/>
+        <text x="358" y="52" text-anchor="middle" font-size="11" fill="#16785f">DNS MX → :25</text>
+
+        <path d="M 206 150 L 278 150" fill="none" stroke="#16785f" stroke-width="1.8" marker-end="url(#arr)"/>
+        <text x="242" y="143" text-anchor="middle" font-size="10.5" fill="#16785f">:443</text>
+
+        <path d="M 206 175 L 245 175 L 245 120 L 456 120 L 456 147 L 490 147" fill="none" stroke="#16785f" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+        <text x="240" y="114" text-anchor="middle" font-size="10" fill="#50625b">IMAP 993</text>
+
+        <path d="M 432 189 L 490 189" fill="none" stroke="#16785f" stroke-width="1.8" marker-end="url(#arr)"/>
+        <path d="M 206 260 L 278 260" fill="none" stroke="#b4690e" stroke-width="1.8" marker-end="url(#arr-warn)"/>
+        <text x="242" y="253" text-anchor="middle" font-size="10.5" fill="#b4690e">:80</text>
+
+        <path d="M 432 268 L 490 268" fill="none" stroke="#b4690e" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-warn)"/>
+
+        <path d="M 684 152 L 748 152" fill="none" stroke="#b4690e" stroke-width="1.8" marker-end="url(#arr-warn)"/>
+        <text x="716" y="144" text-anchor="middle" font-size="10.5" fill="#b4690e">:465 TLS</text>
+      </svg>
+    </div>
+
+    <div class="grid-3">
+      <div class="mini-card">
+        <h3>为什么选 Mox？</h3>
+        <p>Go 单二进制、零外部依赖，自带 SMTP + IMAP + Webmail + 反垃圾，1核2G 轻量云内存仅占 ~50MB，维护成本远低于 Mailcow/Postfix 全家桶。</p>
+      </div>
+      <div class="mini-card">
+        <h3>为什么用子域名？</h3>
+        <p>如果主域 <code>example.com</code> 已接 CDN/EdgeOne（CNAME），DNS 规范禁止同级再配 MX。用 <code>mail.example.com</code> 既零冲突又能做任意前缀 Catch-all。</p>
+      </div>
+      <div class="mini-card">
+        <h3>发信为什么走中继？</h3>
+        <p>国内云（腾讯/阿里等）默认封禁出站 25 端口且无 PTR。收信直连自家 25 端口，发信走外部 465 中继（如 Resend/Brevo），不进垃圾箱。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Step 1 -->
+  <section id="step1" class="section">
+    <div class="sec-head">
+      <h2><span class="step-badge">STEP 1</span>前置准备：DNS 解析与双层防火墙</h2>
+      <span class="sec-sub">先配好 A 记录与防火墙，再切 MX 确保不漏信</span>
+    </div>
+    <div class="tbl-wrap">
+      <table>
+        <thead>
+          <tr><th>记录类型</th><th>主机记录</th><th>记录值</th><th>说明</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>A</code></td><td><code>mx</code></td><td><code>&lt;VPS_IP&gt;</code></td><td>邮件服务器主机名，先配置以便申请 TLS 证书</td></tr>
+          <tr><td><code>MX</code></td><td><code>mail</code></td><td><code>10 mx.example.com.</code></td><td>待服务和证书验收就绪后再切换，决定收信去向</td></tr>
+          <tr><td><code>TXT</code></td><td><code>mail</code></td><td><code>v=spf1 include:&lt;中继&gt; ~all</code></td><td>只收信可不配；发信时按所选 SMTP 中继要求填写</td></tr>
+          <tr><td><code>TXT</code></td><td><code>_dmarc.mail</code></td><td><code>v=DMARC1; p=none</code></td><td>初期建议 <code>p=none</code> 观察，不影响收信</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout warn">
+      <strong>防火墙双层检查：</strong>腾讯云/阿里云轻量服务器的入站流量同时受<strong>云控制台防火墙</strong>和<strong>主机 iptables/ufw</strong> 控制。必须放行入站 TCP <code>25</code>（外网收信）、<code>465</code>（客户端发信）、<code>993</code>（客户端 IMAPS）、<code>80/443</code>（证书与 Webmail）。<code>18080/18081</code> 只绑 <code>127.0.0.1</code>，绝不对外放行。
+    </div>
+  </section>
+
+  <!-- Step 2 -->
+  <section id="step2" class="section">
+    <div class="sec-head">
+      <h2><span class="step-badge">STEP 2</span>本机交叉编译与 Mox 配置</h2>
+      <span class="sec-sub">VPS 无需安装 Go 或 Docker，直接上传单二进制</span>
+    </div>
+    <p>在本机克隆 <code>github.com/mjl-/mox</code> 后交叉编译出静态 Linux amd64 二进制，上传到服务器 <code>/home/ubuntu/mox/mox</code>：</p>
+    <div class="code-box">
+      <div class="code-bar"><span>本机交叉编译 &amp; 上传</span><button class="copy-btn" data-copy>复制</button></div>
+      <pre>git clone https://github.com/mjl-/mox.git && cd mox
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o mox-linux-amd64 .
+ssh your-vps "mkdir -p /home/ubuntu/mox/{config/tls,data}"
+scp mox-linux-amd64 your-vps:/home/ubuntu/mox/mox
+ssh your-vps "chmod 755 /home/ubuntu/mox/mox"</pre>
+    </div>
+
+    <div class="callout danger">
+      <strong>语法红线：</strong>Mox 配置文件采用 <code>sconf</code> 格式——<strong>必须使用 Tab 缩进（不能用空格！）</strong>，注释必须独占一行，字符串不要加引号。改完务必执行 <code>mox config test</code> 校验！
+    </div>
+
+    <div class="grid-2">
+      <div class="code-box">
+        <div class="code-bar"><span>/home/ubuntu/mox/config/mox.conf（Tab 缩进）</span><button class="copy-btn" data-copy>复制</button></div>
+        <pre>DataDir: ../data
+LogLevel: info
+User: ubuntu
+NoFixPermissions: true
+Hostname: mx.example.com
+NoOutgoingDMARCReports: true
+NoOutgoingTLSReports: true
+AdminPasswordFile: adminpasswd
+
+Postmaster:
+	Account: me
+	Mailbox: Postmaster
+
+Listeners:
+	public:
+		IPs:
+			- 0.0.0.0
+		NATIPs:
+			- &lt;VPS_IP&gt;
+		TLS:
+			KeyCerts:
+				-
+					CertFile: tls/fullchain.pem
+					KeyFile: tls/privkey.pem
+		SMTP:
+			Enabled: true
+			Port: 25
+		Submissions:
+			Enabled: true
+			Port: 465
+		IMAPS:
+			Enabled: true
+			Port: 993
+	internal:
+		IPs:
+			- 127.0.0.1
+		Hostname: mx.example.com
+		WebmailHTTP:
+			Enabled: true
+			Port: 18080
+			Path: /mail/
+			Forwarded: true
+		AdminHTTP:
+			Enabled: true
+			Port: 18081
+			Path: /admin/</pre>
+      </div>
+      <div class="code-box">
+        <div class="code-bar"><span>/home/ubuntu/mox/config/domains.conf（Tab 缩进）</span><button class="copy-btn" data-copy>复制</button></div>
+        <pre>Domains:
+	mail.example.com: nil
+
+Accounts:
+	me:
+		Domain: mail.example.com
+		Destinations:
+			me@mail.example.com: nil
+			@mail.example.com: nil
+	user100:
+		Domain: mail.example.com
+		Destinations:
+			user100@mail.example.com: nil</pre>
+      </div>
+    </div>
+
+    <p>首次启动前，先生成临时自签证书占位（下一步用 Certbot 替换），校验配置并初始化密码：</p>
+    <div class="code-box">
+      <div class="code-bar"><span>VPS 初始化证书占位、校验配置与设密码</span><button class="copy-btn" data-copy>复制</button></div>
+      <pre># 1. 临时自签证书（供首次启动，Step 4 会替换为 Let's Encrypt）
+openssl req -x509 -newkey rsa:2048 -nodes -days 7 \
+  -subj "/CN=mx.example.com" \
+  -keyout /home/ubuntu/mox/config/tls/privkey.pem \
+  -out /home/ubuntu/mox/config/tls/fullchain.pem
+chmod 600 /home/ubuntu/mox/config/tls/*.pem /home/ubuntu/mox/config/*.conf
+
+# 2. 校验配置语法
+/home/ubuntu/mox/mox -config /home/ubuntu/mox/config/mox.conf config test
+
+# 3. 初始化管理员密码 &amp; 各账号密码
+/home/ubuntu/mox/mox -config /home/ubuntu/mox/config/mox.conf setadminpassword
+/home/ubuntu/mox/mox -config /home/ubuntu/mox/config/mox.conf setaccountpassword me</pre>
+    </div>
+  </section>
+
+  <!-- Step 3 -->
+  <section id="step3" class="section">
+    <div class="sec-head">
+      <h2><span class="step-badge">STEP 3</span>systemd 托管与特权自动降权</h2>
+      <span class="sec-sub">root 仅负责绑定低端口，工作进程自动降权为普通用户</span>
+    </div>
+    <p>Mox v0.0.2+ 内置 <code>ForkExecUnprivileged</code>：由 root 启动绑定 <code>25/465/993</code> 特权端口后，立即自动降权 fork 成 <code>mox.conf</code> 中指定的 <code>User: ubuntu</code> 业务进程运行。</p>
+    <div class="code-box">
+      <div class="code-bar"><span>/etc/systemd/system/mox.service</span><button class="copy-btn" data-copy>复制</button></div>
+      <pre>[Unit]
+Description=Mox Mail Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+UMask=007
+LimitNOFILE=65535
+Type=simple
+WorkingDirectory=/home/ubuntu/mox
+ExecStart=/home/ubuntu/mox/mox -config /home/ubuntu/mox/config/mox.conf serve
+ExecStop=/home/ubuntu/mox/mox -config /home/ubuntu/mox/config/mox.conf stop
+Restart=always
+RestartSec=5s
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_NET_BIND_SERVICE CAP_CHOWN CAP_FSETID CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_KILL
+
+[Install]
+WantedBy=multi-user.target</pre>
+    </div>
+    <div class="code-box">
+      <div class="code-bar"><span>启动并确认监听与降权</span><button class="copy-btn" data-copy>复制</button></div>
+      <pre>sudo systemctl daemon-reload && sudo systemctl enable --now mox
+systemctl is-active mox
+sudo ss -tulpn | grep -E ':25|:465|:993|:18080|:18081'
+# 按需从本机通过 SSH 隧道打开 Web Admin（绝不暴露公网）：
+# ssh -L 18081:127.0.0.1:18081 your-vps  → 浏览器访问 http://127.0.0.1:18081/admin/</pre>
+    </div>
+  </section>
+
+  <!-- Step 4 -->
+  <section id="step4" class="section">
+    <div class="sec-head">
+      <h2><span class="step-badge">STEP 4</span>与现有 Nginx 共存 + Certbot 自动续期共用证书</h2>
+      <span class="sec-sub">不动你原有的网站/运维台配置，一套证书同时喂给 Nginx 和 Mox</span>
+    </div>
+    <div class="grid-2">
+      <div class="code-box">
+        <div class="code-bar"><span>/etc/nginx/sites-available/mx.example.com.conf</span><button class="copy-btn" data-copy>复制</button></div>
+        <pre>server {
+    listen 80;
+    listen [::]:80;
+    server_name mx.example.com;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+        try_files $uri =404;
+    }
+    location / { return 301 https://$host$request_uri; }
+}
+
+# 如需独立域名公开 Webmail，保留下面 443 块；
+# 若希望只挂在已有 mTLS 运维台 /mail/ 下，可删掉此 443 块。
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name mx.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/mx.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/mx.example.com/privkey.pem;
+    client_max_body_size 32m;
+
+    location = / { return 301 /mail/; }
+    location /mail/ {
+        proxy_pass http://127.0.0.1:18080/mail/;
+        proxy_http_version 1.1;
+        proxy_set_header Host localhost;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
+    }
+}</pre>
+      </div>
+      <div class="code-box">
+        <div class="code-bar"><span>/etc/letsencrypt/renewal-hooks/deploy/mox-reload.sh</span><button class="copy-btn" data-copy>复制</button></div>
+        <pre>#!/usr/bin/env bash
+set -euo pipefail
+LIVE="/etc/letsencrypt/live/mx.example.com"
+DST="/home/ubuntu/mox/config/tls"
+
+install -d -m 700 -o ubuntu -g ubuntu "$DST"
+install -m 600 -o ubuntu -g ubuntu "$LIVE/fullchain.pem" "$DST/fullchain.pem"
+install -m 600 -o ubuntu -g ubuntu "$LIVE/privkey.pem" "$DST/privkey.pem"
+
+nginx -t && systemctl reload nginx
+systemctl restart mox</pre>
+      </div>
+    </div>
+    <div class="code-box">
+      <div class="code-bar"><span>安装 Certbot、首次签发与续期演练</span><button class="copy-btn" data-copy>复制</button></div>
+      <pre>sudo apt-get update && sudo apt-get install -y certbot
+sudo mkdir -p /var/www/certbot
+# 先只启用 80 端口配置并 reload nginx，签出证书后再启用 443 块
+sudo certbot certonly --webroot -w /var/www/certbot -d mx.example.com \
+  --non-interactive --agree-tos --register-unsafely-without-email
+sudo chmod 755 /etc/letsencrypt/renewal-hooks/deploy/mox-reload.sh
+sudo /etc/letsencrypt/renewal-hooks/deploy/mox-reload.sh
+sudo certbot renew --dry-run</pre>
+    </div>
+  </section>
+
+  <!-- Step 5 -->
+  <section id="step5" class="section">
+    <div class="sec-head">
+      <h2><span class="step-badge">STEP 5</span>外发邮件中继配置（绕开云厂商 25 端口封禁）</h2>
+      <span class="sec-sub">仅收信可跳过；偶尔发信强烈建议接外部 465 SMTP 中继</span>
+    </div>
+    <p>如果 VPS 封禁出站 25 端口（实测国内云均封禁），在 <code>mox.conf</code> 加一段 <code>Transports</code> 并在 <code>domains.conf</code> 加全局 <code>Routes</code> 即可将外发邮件走 465 TLS 转发给第三方专业发信服务（如 <strong>Resend</strong> 免费 3,000 封/月、<strong>Brevo</strong> 免费 300 封/天、<strong>SMTP2GO</strong>）：</p>
+    <div class="grid-2">
+      <div class="code-box">
+        <div class="code-bar"><span>mox.conf 追加 Transports（注意 Mechanisms！）</span><button class="copy-btn" data-copy>复制</button></div>
+        <pre>Transports:
+	relay_smtp:
+		Submissions:
+			Host: smtp.resend.com
+			Port: 465
+			Auth:
+				Username: resend
+				Password: &lt;API_KEY_OR_SMTP_PASS&gt;
+				Mechanisms:
+					- PLAIN
+					- LOGIN</pre>
+      </div>
+      <div class="code-box">
+        <div class="code-bar"><span>domains.conf 追加全局 Routes</span><button class="copy-btn" data-copy>复制</button></div>
+        <pre>Routes:
+	-
+		Transport: relay_smtp</pre>
+      </div>
+    </div>
+    <div class="callout warn">
+      <strong>实测踩坑提示：</strong>腾讯云 SES 禁止<strong>个人实名认证账号</strong>使用 SMTP 发信（会返回 <code>554 FailedOperation.SMTPForbidden</code>），个人自建请直接选用 Resend / Brevo / SMTP2GO 等对个人开放的 SMTP 中继，并按中继商提示在 DNS 追加 SPF 与 DKIM。
+    </div>
+  </section>
+
+  <!-- Step 6 -->
+  <section id="step6" class="section">
+    <div class="sec-head">
+      <h2><span class="step-badge">STEP 6</span>进阶玩法：个人运维台免密直达 + 每日未读巡检</h2>
+      <span class="sec-sub">如果你已有带客户端证书（mTLS）保护的私人运维台，可把体验拉满</span>
+    </div>
+    <div class="grid-2">
+      <div class="mini-card">
+        <h3>1. 零改源码实现 Webmail 免密直达</h3>
+        <p>在受 mTLS 保护的后端新增一个登录跳转接口：本机调用 Mox 的 <code>POST /mail/api/LoginPrep</code>（body 需为 <code>{"params":[]}</code>）和 <code>POST /mail/api/Login</code>（必须带 <code>X-Forwarded-For</code> 与 <code>X-Forwarded-Proto: https</code>），把返回的 <code>webmailsession</code> Cookie 透传给浏览器，同时用一段 3 行 JS 将 <code>csrfToken</code> 写入 <code>localStorage.setItem('webmailcsrftoken', token)</code> 后跳转到 <code>/mail/</code>，即可免密秒进任意账号收件箱。</p>
+      </div>
+      <div class="mini-card">
+        <h3>2. 每日巡检自动提示未读邮件标题</h3>
+        <p>用 Python 标准库 <code>imaplib.IMAP4_SSL('127.0.0.1', 993)</code> 并发登录各账号，以只读模式 <code>select('INBOX', readonly=True)</code> + <code>SEARCH UNSEEN</code> + <code>BODY.PEEK[HEADER.FIELDS (SUBJECT FROM)]</code> 拉取未读标题（<strong>绝不改未读状态</strong>），用 <code>email.header.decode_header</code> 解码中文主题，22 个账号全量巡检不到 1 秒。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 大避坑 -->
+  <section id="pitfalls" class="section">
+    <div class="sec-head">
+      <h2><span class="step-badge">TIPS</span>本次实战总结的 7 个高频坑</h2>
+      <span class="sec-sub">照着避开，基本一次通</span>
+    </div>
+    <div class="pitfall">
+      <div class="pitfall-num">1</div>
+      <div>
+        <h4>裸域接了 CDN / EdgeOne（CNAME）不能直接配 MX</h4>
+        <p>DNS 协议规定 CNAME 与 MX/TXT 互斥。不要动主域，直接用子域名（如 <code>mail.example.com</code>）作为邮箱域名最省心。</p>
+      </div>
+    </div>
+    <div class="pitfall">
+      <div class="pitfall-num">2</div>
+      <div>
+        <h4>轻量云服务器有「云防火墙 + 主机 iptables」两道门</h4>
+        <p>只放行主机防火墙但忘了云控制台防火墙（或反之），外网 25/465/993 都会超时。两层都要核对。</p>
+      </div>
+    </div>
+    <div class="pitfall">
+      <div class="pitfall-num">3</div>
+      <div>
+        <h4>Mox 的 SMTPAuth.Mechanisms 默认不含 PLAIN 和 LOGIN</h4>
+        <p>Mox 默认只允许 SCRAM/CRAM-MD5，连常见外部 SMTP 中继必报认证失败，必须显式加上 <code>PLAIN</code> 和 <code>LOGIN</code>。</p>
+      </div>
+    </div>
+    <div class="pitfall">
+      <div class="pitfall-num">4</div>
+      <div>
+        <h4>关闭自动外发 DMARC / TLS 报告</h4>
+        <p>在 <code>mox.conf</code> 设置 <code>NoOutgoingDMARCReports: true</code> 与 <code>NoOutgoingTLSReports: true</code>，否则 Mox 会自动用 <code>postmaster@mx...</code> 向外发报告，出站受限时会在队列里反复报错堆积。</p>
+      </div>
+    </div>
+    <div class="pitfall">
+      <div class="pitfall-num">5</div>
+      <div>
+        <h4>Nginx 子 location 写 proxy_set_header 会覆盖父块继承</h4>
+        <p>只要在 <code>location /mail/</code> 里写了任意一条 <code>proxy_set_header</code>，外层 <code>server</code> 块的 <code>X-Forwarded-Proto</code> 和 <code>X-Forwarded-For</code> 都会失效，导致 Mox Webmail 登录报缺头或 Cookie 失效，必须在子块写全。</p>
+      </div>
+    </div>
+    <div class="pitfall">
+      <div class="pitfall-num">6</div>
+      <div>
+        <h4>Nginx 1.28+ 的 http2 写法变更</h4>
+        <p>新版 Nginx 对 <code>listen 443 ssl http2;</code> 会报弃用告警，改为单独一行 <code>http2 on;</code> 即可消除。</p>
+      </div>
+    </div>
+    <div class="pitfall">
+      <div class="pitfall-num">7</div>
+      <div>
+        <h4>首次发件人有 15 秒延迟（正常现象，不是丢信！）</h4>
+        <p>Mox 默认启用 <code>FirstTimeSenderDelay: 15s</code> 反垃圾保护：某个新发件人第一次给你发信会延迟 15 秒入箱，之后同一个发件人再发就是秒到。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 验收清单 -->
+  <section id="verify" class="section">
+    <div class="sec-head">
+      <h2><span class="step-badge">CHECK</span>上线端到端验收清单（可点击勾选）</h2>
+      <span class="sec-sub">全部勾完即代表稳定可用</span>
+    </div>
+    <ul class="check-list" id="checklist">
+      <li><input type="checkbox"><span><strong>DNS 生效：</strong><code>dig +short A mx.example.com</code> 返回 VPS IP；<code>dig +short MX mail.example.com</code> 返回 <code>10 mx.example.com.</code>。</span></li>
+      <li><input type="checkbox"><span><strong>端口与进程：</strong><code>systemctl is-active mox</code> 为 <code>active</code>，工作进程已降权为普通用户，公网 25/465/993 可达，18081 公网不可达。</span></li>
+      <li><input type="checkbox"><span><strong>公信证书校验：</strong><code>openssl s_client -connect mx.example.com:993 -servername mx.example.com</code> 显示 <code>Verify return code: 0 (ok)</code>，且 <code>certbot renew --dry-run</code> 通过。</span></li>
+      <li><input type="checkbox"><span><strong>收信 + Catch-all：</strong>从 QQ/Gmail 分别发邮件给 <code>me@mail.example.com</code> 和任意未定义别名 <code>test123@mail.example.com</code>，等待 ~15 秒后均在收件箱收到。</span></li>
+      <li><input type="checkbox"><span><strong>客户端与 Webmail：</strong>Webmail 正常登录读信（含 SSE 实时刷新）；苹果邮件/Thunderbird 配 IMAPS <code>mx.example.com:993</code>（SSL/TLS）正常同步。</span></li>
+      <li><input type="checkbox"><span><strong>发信（若已配中继）：</strong>外发一封测试邮件给外部邮箱，确认 Mox 队列清空无堆积、收件方显示 SPF/DKIM 通过。</span></li>
+    </ul>
+  </section>
+
+  <footer class="foot">
+    Mox 自建域名邮箱实战参考 · 单文件离线可读 · 已脱敏可直接分享
+  </footer>
+</main>
+
+<script>
+  // 一键复制代码块
+  document.querySelectorAll('[data-copy]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pre = btn.closest('.code-box').querySelector('pre');
+      try {
+        await navigator.clipboard.writeText(pre.textContent);
+        const orig = btn.textContent;
+        btn.textContent = '已复制';
+        setTimeout(() => (btn.textContent = orig), 1400);
+      } catch {
+        btn.textContent = '请手动复制';
+      }
+    });
+  });
+
+  // 交互式验收清单
+  document.querySelectorAll('#checklist li').forEach((li) => {
+    const cb = li.querySelector('input');
+    li.addEventListener('click', (e) => {
+      if (e.target !== cb) cb.checked = !cb.checked;
+      li.classList.toggle('done', cb.checked);
+    });
+  });
+</script>
+</body>
+</html>
