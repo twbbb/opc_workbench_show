@@ -14,7 +14,7 @@
 
 我用这套工作台登记着 25 个项目、42 个服务和 55 个命令，一个人把线上小程序、出海工具站和长文写作跑通。部门里那套以服务为核的排障底座真实跑过 1000 多单，就是「拼」的出处。
 
-> **本库公开四样内容**：PARA 知识库骨架与分层 `AGENTS.md`，8 张在线系统图解，工作台数据契约（32 张表 SQL、接口协议与架构决策），外加 `workbench` Skill。业务源码与运维台留在私有仓，密钥和私人数据只留本机。
+> **本库公开五样内容**：PARA 知识库骨架与分层 `AGENTS.md`，8 张在线系统图解，工作台数据契约（32 张表 SQL、接口协议与架构决策），`workbench` Skill，以及可直接交给 AI 执行的实战参考手册（如自建域名邮箱）。业务源码与运维台留在私有仓，密钥和私人数据只留本机。
 
 ## 收、拼、交：在线图解与本库契约
 
@@ -37,6 +37,13 @@
 | **交** | [开发工作流](https://twbbb.github.io/opc_workbench_show/%E5%BC%80%E5%8F%91%E5%B7%A5%E4%BD%9C%E6%B5%81.html) | Skill 编排、调用树、本地取证测试、小程序调试 | [workbench/SKILL.md](01_skill/base_skill/skills/workbench/SKILL.md)、[docs/adr/](02_project/dev_env/deploy/docs/adr/) |
 | **交** | [环境](https://twbbb.github.io/opc_workbench_show/%E7%8E%AF%E5%A2%83.html) | 服务器拓扑、网络隔离、本机环境和发布 | [发布声明.md](02_project/dev_env/deploy/docs/发布声明.md) |
 
+## 实战参考：用 AI 自建域名邮箱（收验证码版）
+
+把「给 AI 干活的提示词」按 `writing-for-agents` 写成可执行手册的实战样例。只要有一台 Linux 服务器和一个域名，填入参数发给 Cursor、Claude Code 等 AI 工具，20 分钟就能基于 Mox 搭出 50MB 内存、无限别名收验证码的个人域名邮箱：
+
+- **直接喂给 AI 的执行手册**：[AI搭建邮箱提示词手册.md](02_项目/邮箱/AI搭建邮箱提示词手册.md)（含环境体检、交叉编译、Nginx 与 Certbot 共用证书、人工/腾讯云 API 自动闸门与验收标准）
+- **单文件离线图文指南**：[show-me-mox-selfhost-guide.html](02_项目/邮箱/show-me-mox-selfhost-guide.html)（下载后用浏览器直接打开，含架构图、配置模板、7 大实战避坑与可勾选验收清单）
+
 ## 目录结构与 Skill 复用
 
 离开收件箱时按 PARA 四问从上往下归位，停在第一句「有」：
@@ -45,7 +52,7 @@
 00_收件箱/     刚收进来、还没归位的剪藏和临时文件
 01_skill/      给 Agent 用的 Skill（本库公开 base_skill/skills/workbench）
 02_project/    代码项目区（公开 dev_env/deploy 工作台契约与决策记录）
-02_项目/       正在推进的作品与系统图解 HTML
+02_项目/       正在推进的作品、系统图解 HTML 与实战参考手册（如 邮箱/）
 03_领域/       长期要守的责任与标准：开发、IP建设
 04_资源/       以后可能用到的参考：AI、内容创作、工具技巧、思考
 05_存档/       做完或暂时搁置的项目与文章
